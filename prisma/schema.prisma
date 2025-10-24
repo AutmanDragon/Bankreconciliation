@@ -1,0 +1,42 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  username  String
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // เพิ่ม 2 บรรทัดนี้สำหรับฟีเจอร์รีเซ็ตรหัสผ่าน
+  passwordResetToken   String?   @unique // Token ที่เข้ารหัสแล้ว (optional)
+  passwordResetExpires DateTime? // วันหมดอายุของ Token (optional)
+
+  businesses Business[] // ความสัมพันธ์: User หนึ่งคนมีได้หลาย Business
+}
+
+model Business {
+  id             String   @id @default(cuid())
+  businessType   String
+  office         String
+  branchCode     String? // Optional
+  businessName   String
+  taxId          String
+  address        String
+  contact        String? // Optional
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  owner   User   @relation(fields: [ownerId], references: [id])
+  ownerId String
+}
