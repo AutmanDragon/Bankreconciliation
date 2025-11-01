@@ -1,22 +1,32 @@
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+// import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image'; // Import Image component
 import Link from 'next/link';
-import { LayoutDashboard, CreditCard, ArrowDownLeft, ArrowUpRight, FileText, Settings, LogOut } from 'lucide-react';
+import { LayoutDashboard, CreditCard, ArrowDownLeft, ArrowUpRight, FileText, Settings, LogOut, Loader2 } from 'lucide-react'; // เพิ่ม Loader2
 
-// --- Props Interface (Keep as is) ---
+// --- 1. สร้าง Type สำหรับ User (เพื่อให้ใช้ซ้ำได้) ---
+export interface UserProfile {
+  id: string;
+  email: string;
+  username: string; // นี่คือ "ชื่อจริง"
+  role: string;
+}
+// ----------------------------------------------
+
+// --- 2. อัปเดต Props Interface ---
 interface DashboardLayoutProps {
     children: React.ReactNode;
     businesses: { id: string; name: string }[];
     selectedBusiness: { id: string; name: string };
-    user: { name: string };
+    user: UserProfile | null; // <-- เปลี่ยน type: user อาจจะเป็น null (ขณะโหลด)
     onSelectBusiness: (business: { id: string; name: string }) => void;
     activeTab: string;
     onTabClick: (tabName: string) => void;
     onLogout: () => void;
 }
+// ---------------------------------
 
 // --- Tabs Configuration (Keep as is) ---
 const tabs = [
@@ -48,7 +58,7 @@ export default function DashboardLayout({
     children,
     businesses,
     selectedBusiness,
-    user,
+    user, // user อาจจะเป็น null
     onSelectBusiness,
     activeTab,
     onTabClick,
@@ -73,24 +83,21 @@ export default function DashboardLayout({
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50 font-sans">
-        {/* Header Section */}
         <header className="bg-gradient-to-r from-teal-500 via-cyan-600 to-teal-600 sticky top-0 z-30 shadow-sm">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                <div className="flex items-center justify-between h-20"> {/* ความสูง Header */}
-                    {/* Left Side */}
+                <div className="flex items-center justify-between h-20">
+                    {/* Left Side (Logo & Business Selector) */}
                     <div className="flex items-center gap-6">
-                         {/* --- Logo Image component --- */}
                          <Link href="/" className="flex-shrink-0">
                             <Image
-                                src="/breco-logo1.png" // ใช้ path รูปภาพที่คุณต้องการ
+                                src="/breco-logo1.png"
                                 alt="BReco Logo"
-                                width={130} // ปรับขนาดตามต้องการ
-                                height={40} // ปรับขนาดตามต้องการ
+                                width={130}
+                                height={40}
                                 style={{ objectFit: 'contain' }}
-                                priority // โหลดรูปนี้ก่อน
+                                priority
                             />
                          </Link>
-                         {/* ------------------------------------- */}
                         <div className="relative hidden md:block" ref={companyDropdownRef}>
                             <button
                                 onClick={() => setCompanyOpen(!companyOpen)}
@@ -99,6 +106,7 @@ export default function DashboardLayout({
                                 {selectedBusiness.name}
                                 <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${companyOpen ? 'rotate-180' : ''}`} />
                             </button>
+                            {/* (Business Dropdown content... เหมือนเดิม) */}
                             {companyOpen && (
                                 <div className="absolute left-0 mt-2 w-64 origin-top-left bg-white shadow-lg rounded-xl overflow-hidden z-50 ring-1 ring-black ring-opacity-5 animate-fade-in-down">
                                      {businesses.map((c) => (
@@ -114,7 +122,7 @@ export default function DashboardLayout({
                             )}
                         </div>
                     </div>
-                    {/* Right Side */}
+                    {/* Right Side (User Menu) */}
                     <div className="flex items-center text-white/90">
                          <div className="relative" ref={profileDropdownRef}>
                              <button
@@ -122,15 +130,31 @@ export default function DashboardLayout({
                                  className="flex items-center gap-3 bg-white/10 hover:bg-white/20 pl-2 pr-3 py-1.5 rounded-full transition duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
                              >
                                  <MenuIcon className="w-5 h-5 md:hidden" />
-                                 <span className="hidden md:block text-sm font-medium">{user.name}</span>
+                                 {/* --- 3. อัปเดตการแสดงผลชื่อ --- */}
+                                 <span className="hidden md:block text-sm font-medium">
+                                    {/* ถ้ามี user ให้แสดง user.username, ถ้าไม่มี (กำลังโหลด) ให้แสดง "Loading..." */}
+                                    {user ? user.username : 'Loading...'} 
+                                 </span>
+                                 {/* ----------------------------- */}
                                  <div className="w-8 h-8 rounded-full bg-white/20 grid place-items-center flex-shrink-0">
-                                     <UserCircle className="w-6 h-6 text-white" />
+                                     {/* 4. อัปเดต Icon ตอนกำลังโหลด */}
+                                     {user ? (
+                                        <UserCircle className="w-6 h-6 text-white" />
+                                     ) : (
+                                        <Loader2 className="w-5 h-5 text-white animate-spin" />
+                                     )}
+                                     {/* ------------------------- */}
                                  </div>
                                  <ChevronDown className={`w-4 h-4 hidden md:block transition-transform duration-200 ${profileOpen ? 'rotate-180' : ''}`} />
                              </button>
+                             {/* (User Dropdown content... เหมือนเดิม) */}
                              {profileOpen && (
                                  <div className="absolute right-0 mt-2 w-56 origin-top-right bg-white shadow-lg rounded-xl overflow-hidden z-50 ring-1 ring-black ring-opacity-5 animate-fade-in-down">
                                       <div className="py-1">
+                                          <div className="px-4 py-2 border-b border-gray-100">
+                                            <p className="text-sm font-medium text-gray-900 truncate">{user ? user.username : 'Loading...'}</p>
+                                            <p className="text-xs text-gray-500 truncate">{user ? user.email : '...'}</p>
+                                          </div>
                                           <Link href="/profile" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors duration-150" onClick={() => setProfileOpen(false)}>โปรไฟล์</Link>
                                           <Link href="/settings" className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors duration-150" onClick={() => setProfileOpen(false)}>ตั้งค่าบัญชี</Link>
                                           <div className="border-t border-gray-100 my-1"></div>
@@ -145,39 +169,36 @@ export default function DashboardLayout({
                     </div>
                 </div>
             </div>
-        </header>
 
-        {/* --- Tabs Section --- */}
-        <div className="bg-white shadow-md border-b border-gray-200 sticky top-20 z-20">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                 {/* --- แก้ไข nav ตรงนี้ --- */}
-                 {/* เพิ่ม justify-center และเอา overflow-x-auto ออก (ถ้าไม่จำเป็น) */}
-                 <nav className="flex justify-center h-16 -mb-px"> 
-                 {/* ------------------- */}
-                     {tabs.map(tab => {
-                         const active = tab.label === activeTab;
-                         const Icon = tab.icon;
-                         return (
-                             <button
-                                 key={tab.key}
-                                 onClick={() => onTabClick(tab.label)}
-                                 className={`flex items-center gap-2 px-5 py-3 text-sm font-medium whitespace-nowrap focus:outline-none border-b-2 transition duration-150 ${
-                                     active
-                                     ? 'border-teal-500 text-teal-600'
-                                     : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-                                 }`}
-                             >
-                                <Icon className={`w-5 h-5 flex-shrink-0 ${active ? 'text-teal-500' : 'text-gray-400'}`} />
-                                 {tab.label}
-                             </button>
-                         );
-                     })}
-                 </nav>
+            {/* 2. ส่วน Tabs (สีขาว) - (เหมือนเดิม) */}
+            <div className="bg-white shadow-md border-b border-gray-200">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                     <nav className="flex justify-center h-16 -mb-px"> 
+                         {tabs.map(tab => {
+                             const active = tab.label === activeTab;
+                             const Icon = tab.icon;
+                             return (
+                                 <button
+                                     key={tab.key}
+                                     onClick={() => onTabClick(tab.label)}
+                                     className={`flex items-center gap-2 px-5 py-3 text-sm font-medium whitespace-nowrap focus:outline-none border-b-2 transition duration-150 ${
+                                         active
+                                         ? 'border-teal-500 text-teal-600'
+                                         : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                                     }`}
+                                 >
+                                    <Icon className={`w-5 h-5 flex-shrink-0 ${active ? 'text-teal-500' : 'text-gray-400'}`} />
+                                     {tab.label}
+                                 </button>
+                             );
+                         })}
+                     </nav>
+                </div>
             </div>
-         </div>
+        </header>
         {/* ------------------------ */}
 
-        {/* Main Content Area */}
+        {/* Main Content Area - (เหมือนเดิม) */}
         <main className="flex-grow px-4 sm:px-6 lg:px-8 py-8">
             <div className="max-w-7xl mx-auto">
                 {children}
@@ -187,7 +208,7 @@ export default function DashboardLayout({
         <footer className="py-4 text-center text-xs text-gray-400">
              © {new Date().getFullYear()} BReco • All rights reserved.
         </footer>
-         {/* Animation Style */}
+         {/* Animation Style (Keep as is) */}
         <style jsx global>{`
             @keyframes fade-in-down {
                 0% { opacity: 0; transform: translateY(-10px); }
@@ -199,7 +220,7 @@ export default function DashboardLayout({
   );
 }
 
-// Inline SVGs
+// Inline SVGs (Keep as is)
 function ChevronDown({ className }: { className?: string }) { /* ... SVG ... */
     return (
         <svg viewBox="0 0 24 24" className={className || 'w-4 h-4'} fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -222,3 +243,4 @@ function UserCircle({ className }: { className?: string }) { /* ... SVG ... */
         </svg>
       );
 }
+

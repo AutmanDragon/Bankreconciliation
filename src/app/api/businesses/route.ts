@@ -1,35 +1,73 @@
 import { NextResponse } from 'next/server';
 import { PrismaClient } from '@prisma/client';
+import { cookies } from 'next/headers'; 
+import { jwtVerify } from 'jose'; 
+
 
 const prisma = new PrismaClient();
-// หมายเหตุ: ในระบบจริง เราจะต้องมีวิธีหา user ปัจจุบัน เช่นจาก session หรือ token
+// --- 1. คัดลอกฟังก์ชัน getKey และค่าคงที่มา ---
+const JWT_SECRET_STRING = process.env.JWT_SECRET;
+const COOKIE_NAME = 'authToken';
 
-export async function GET() {
-  // **ในระบบจริง**: ส่วนนี้จะต้องใช้เพื่อหาว่าใครคือผู้ใช้ที่ login อยู่
-  // const session = await getServerSession(authOptions);
-  // if (!session || !session.user) {
-  //   return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-  // }
-  // const userId = session.user.id;
-  
-  // **สำหรับตอนนี้**: เราจะใช้ userId ที่มีอยู่แล้วใน DB เป็นตัวอย่างไปก่อน
-  // ให้คุณไปที่ Prisma Studio แล้วคัดลอก id ของ user ที่คุณสมัครไว้มาใส่ตรงนี้
-  const placeholderUserId = "cmgxvt4gt0000j4w0g36fgk9r"; // <--- **สำคัญ: แก้เป็น ID ของ User ที่มีอยู่จริง**
+async function getKey() {
+  if (!JWT_SECRET_STRING) {
+    throw new Error('JWT_SECRET environment variable is not set');
+  }
+  return new TextEncoder().encode(JWT_SECRET_STRING);
+}
 
+// --- 2. อัปเดต Interface ให้รู้จัก role ---
+interface JwtPayload {
+    userId: string;
+    role: string; // <-- เพิ่มบรรทัดนี้
+    [key: string]: unknown;
+}
+// ------------------------------------
+
+export async function GET() { 
   try {
+    const cookieStore = await cookies(); 
+    const token = cookieStore.get(COOKIE_NAME)?.value;
+
+    if (!token) {
+      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+    }
+
+    let payload: JwtPayload;
+    try {
+      const secretKey = await getKey();
+      const verified = await jwtVerify<JwtPayload>(token, secretKey);
+      payload = verified.payload;
+      // --- 3. อัปเดตการตรวจสอบ Payload ---
+      if (!payload.userId || !payload.role) { // <-- เช็ค role ด้วย
+         throw new Error('Invalid token payload');
+      }
+    } catch (err) {
+      console.error('[/api/businesses] ERROR: Invalid token', err);
+      return NextResponse.json({ message: 'Unauthorized - Invalid token' }, { status: 401 });
+    }
+    
+    const userId = payload.userId;
+    // (เรายังไม่ได้ใช้ role ในนี้ แต่ดึงมาไว้ก่อน)
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const userRole = payload.role; 
+
     const businesses = await prisma.business.findMany({
       where: {
-        ownerId: placeholderUserId, // ค้นหาเฉพาะธุรกิจที่เป็นของ User คนนี้
+        ownerId: userId, 
       },
-      orderBy: {
-        createdAt: 'desc', // เรียงลำดับจากธุรกิจที่สร้างล่าสุดก่อน
-      },
+      select: { 
+        id: true,
+        businessName: true,
+        office: true,
+      }
     });
 
     return NextResponse.json(businesses, { status: 200 });
 
   } catch (error) {
-    console.error('Fetch Businesses Error:', error);
-    return NextResponse.json({ message: 'Internal Server Error' }, { status: 500 });
+    console.error('Get Businesses Error:', error);
+    return NextResponse.json({ message: 'Internal Server Error fetching businesses' }, { status: 500 });
   }
 }
+

@@ -1,49 +1,77 @@
 import { NextResponse } from 'next/server';
 import { PrismaClient } from '@prisma/client';
 import bcrypt from 'bcrypt';
-
+import jwt from 'jsonwebtoken';
+import { serialize } from 'cookie';
 
 const prisma = new PrismaClient();
 
-
+const JWT_SECRET = process.env.JWT_SECRET || 'fallback-secret-key-should-be-in-env';
+const COOKIE_NAME = 'authToken';
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const { email, password } = body;
+    const { email, password } = await request.json();
 
-    // 1. ตรวจสอบว่ามีข้อมูลครบหรือไม่
     if (!email || !password) {
       return NextResponse.json({ message: 'Email and password are required' }, { status: 400 });
     }
 
-    // 2. ค้นหาผู้ใช้ด้วย email
     const user = await prisma.user.findUnique({
-      where: { email: email },
+      where: { email },
     });
 
-    // 3. ถ้าไม่พบผู้ใช้ ให้ส่ง Error กลับไป
     if (!user) {
-      return NextResponse.json({ message: 'Invalid email or password' }, { status: 401 }); // 401 Unauthorized
-    }
-
-    // 4. เปรียบเทียบรหัสผ่านที่ส่งมากับรหัสผ่านที่เข้ารหัสไว้ใน DB
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-
-    // 5. ถ้ารหัสผ่านไม่ถูกต้อง ให้ส่ง Error กลับไป
-    if (!isPasswordValid) {
       return NextResponse.json({ message: 'Invalid email or password' }, { status: 401 });
     }
 
-    // 6. ถ้ารหัสผ่านถูกต้อง (Login สำเร็จ)
-    // *** ในระบบจริง: ส่วนนี้คือการสร้าง Session หรือ JWT Token ***
+    const passwordMatch = await bcrypt.compare(password, user.password);
+
+    if (!passwordMatch) {
+      return NextResponse.json({ message: 'Invalid email or password' }, { status: 401 });
+    }
+
+    // --- 1. แก้ไข Payload ตรงนี้ ---
+    // เพิ่ม "role" เข้าไปในบัตรผ่าน (JWT)
+    const payload = { 
+      userId: user.id, 
+      email: user.email,
+      role: user.role // <-- เพิ่มบรรทัดนี้
+    };
+    // ---------------------------
+
+    // 2. สร้าง Token ที่มี Role อยู่ข้างใน
+    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '1d' });
+
+    const serializedCookie = serialize(COOKIE_NAME, token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'strict',
+      maxAge: 60 * 60 * 24 * 1, // 1 วัน
+      path: '/',
+    });
+
+    // ปิดการแจ้งเตือน ESLint สำหรับบรรทัดนี้ (ถูกต้องแล้ว)
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const { password: _userPassword, ...userWithoutPassword } = user;
 
-    return NextResponse.json({ message: 'Login successful', user: userWithoutPassword }, { status: 200 });
+    return new NextResponse(
+      JSON.stringify({
+        message: 'Login successful',
+        user: userWithoutPassword,
+      }),
+      {
+        status: 200,
+        headers: {
+          'Set-Cookie': serializedCookie,
+          'Content-Type': 'application/json',
+        },
+      }
+    );
 
   } catch (error) {
     console.error('Login Error:', error);
-    return NextResponse.json({ message: 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json({ message: 'An internal error occurred' }, { status: 500 });
   }
 }
 

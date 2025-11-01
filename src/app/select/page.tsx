@@ -14,28 +14,37 @@ interface Business {
 
 export default function SelectBusinessPage() {
   const router = useRouter();
-  // State สำหรับเก็บข้อมูลธุรกิจที่ดึงมา
   const [businesses, setBusinesses] = useState<Business[]>([]);
-  // State สำหรับจัดการสถานะ Loading
   const [isLoading, setIsLoading] = useState(true);
-  // State สำหรับเก็บ Error
   const [error, setError] = useState<string | null>(null);
 
-  // useEffect จะทำงานครั้งเดียวเมื่อหน้าเว็บโหลดเสร็จ
   useEffect(() => {
     const fetchBusinesses = async () => {
       try {
         setIsLoading(true);
         setError(null);
-        const response = await fetch('/api/businesses');
+        
+        // --- ใช้ Relative Path ตรงๆ (ถูกต้องแล้ว) ---
+        const response = await fetch('/api/businesses'); 
+        // ------------------------------------
+
         if (!response.ok) {
-          throw new Error('Failed to fetch businesses');
+          const errorData = await response.json();
+          throw new Error(errorData.message || 'Failed to fetch businesses');
         }
+        
         const data = await response.json();
         setBusinesses(data);
-      } catch (err) {
-        setError('ไม่สามารถโหลดข้อมูลธุรกิจได้ กรุณาลองใหม่อีกครั้ง');
-        console.error(err);
+
+      } catch (err: unknown) { // Catch error
+        let message = 'ไม่สามารถโหลดข้อมูลธุรกิจได้ กรุณาลองใหม่อีกครั้ง';
+        if (err instanceof Error) {
+          message = err.message; 
+        } else if (typeof err === 'string') {
+          message = err; 
+        }
+        setError(message);
+        console.error(err); 
       } finally {
         setIsLoading(false);
       }
@@ -45,14 +54,19 @@ export default function SelectBusinessPage() {
   }, []); // [] หมายถึงให้ทำงานแค่ครั้งเดียว
 
   const handleCreateBusiness = () => {
-    // ตรวจสอบว่า Path ถูกต้องตามโครงสร้างไฟล์ของคุณ
+    // ตรวจสอบว่า Path ถูกต้องตามโครงสร้างไฟล์ของคุณ (เช่น /create)
     router.push('/create'); 
   };
 
-  // ฟังก์ชันสำหรับ Logout
-  const handleLogout = () => {
-    // ในแอปจริง ส่วนนี้จะทำการเคลียร์ session/token
-    router.push('/login');
+  const handleLogout = async () => {
+    try {
+        // (ขั้นตอนต่อไป: เราจะสร้าง /api/logout)
+        await fetch('/api/logout'); 
+    } catch (error) {
+        console.error("Failed to logout:", error);
+    } finally {
+        router.push('/login');
+    }
   };
   
   // ฟังก์ชันสำหรับแสดงเนื้อหาหลักตามสถานะต่างๆ
@@ -70,7 +84,12 @@ export default function SelectBusinessPage() {
         <ul className="space-y-3">
             {businesses.map((business) => (
             <li key={business.id}>
-                <button className="w-full text-left p-4 bg-gray-50 rounded-lg border border-gray-200 hover:bg-blue-50 hover:border-blue-300 transition-all duration-200 cursor-pointer group">
+                {/* --- แก้ไข onClick ตรงนี้ --- */}
+                <button 
+                  onClick={() => router.push(`/dashboard?businessId=${business.id}`)} 
+                  className="w-full text-left p-4 bg-gray-50 rounded-lg border border-gray-200 hover:bg-blue-50 hover:border-blue-300 transition-all duration-200 cursor-pointer group"
+                >
+                {/* --------------------------- */}
                 <div className="flex items-center">
                     <Building className="w-6 h-6 text-gray-400 mr-4 group-hover:text-blue-500" />
                     <div>
@@ -92,11 +111,12 @@ export default function SelectBusinessPage() {
         
         <div className="absolute top-8 right-8">
           <Image
-            src="/breco-logo.png"
+            src="/breco-logo.png" // ตรวจสอบว่า path logo ถูกต้อง
             alt="BReco Logo"
             width={120}
             height={40}
             style={{ objectFit: 'contain' }}
+            className="h-auto" // เพิ่ม h-auto เพื่อแก้ Warning
           />
         </div>
 
@@ -118,7 +138,6 @@ export default function SelectBusinessPage() {
               style={{ objectFit: 'contain' }}
               priority
             />
-            {/* --- ปุ่มที่แก้ไขแล้ว --- */}
             <button
               onClick={handleCreateBusiness}
               className="mt-8 flex items-center justify-center bg-blue-500 text-white font-semibold py-3 px-8 rounded-full hover:bg-blue-600 transition-all duration-300 shadow-lg transform hover:-translate-y-1"
@@ -135,7 +154,6 @@ export default function SelectBusinessPage() {
         </div>
 
         <div className="absolute bottom-8 right-8">
-          {/* --- ปุ่ม Logout ที่เพิ่ม onClick --- */}
           <button 
             onClick={handleLogout}
             className="flex items-center text-gray-500 hover:text-red-500 font-medium transition-colors"

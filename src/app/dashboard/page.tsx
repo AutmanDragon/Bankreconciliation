@@ -1,36 +1,32 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 
-// Import ไอคอนที่เราจะใช้ในเนื้อหาหลัก
-import { LayoutDashboard, CreditCard, ArrowDownLeft, ArrowUpRight, FileText, Settings, HelpCircle } from 'lucide-react';
+import { LayoutDashboard, CreditCard, ArrowDownLeft, ArrowUpRight, FileText, Settings, HelpCircle, Loader2 } from 'lucide-react';
 
-// --- แก้ไข Import ---
-// Import คอมโพเนนต์ Layout ใหม่ (จาก Path ที่ถูกต้อง)
+// --- 1. Import Layout และ Type User ---
 import DashboardLayout from '../components/dashboard/DashboardLayout';
-// --------------------
+// ------------------------------------
 
-// --- ข้อมูลตัวอย่างและ State (เหมือนเดิม) ---
+// --- ข้อมูลตัวอย่างและ State ---
+// (ข้อมูล businesses ยังเป็น Mock - เราจะดึงข้อมูลนี้พร้อมกับ User)
 const businesses = [
     { id: '1', name: 'บริษัท โชคดี จำกัด' },
     { id: '2', name: 'ห้างหุ้นส่วน มีสุข' },
 ];
-const user = {
-    name: 'สมชาย ใจดี', // ตัวอย่าง
-};
+
+// --- 2. ลบ User Mock Data ทิ้ง ---
+// const user = { ... }; // <--- ลบส่วนนี้
 // -----------------------------
 
-// --- ส่วนเนื้อหาสำหรับ Tab "หน้าหลัก" ---
-// --- 1. สร้าง Interface ที่ชัดเจนสำหรับข้อมูลหน้าหลัก ---
+// (Interface HomeData, Tx, CardStat, formatMoney ... เหมือนเดิม)
 interface HomeData {
   monthIncome: number;
   monthExpense: number;
   pendingDocs: number;
   latestTx: Tx[];
 }
-// ----------------------------------------------------
-
 type Tx = {
   id: number;
   date: string;
@@ -38,21 +34,7 @@ type Tx = {
   amount: number;
   note?: string;
 };
-
-// --- 2. ใช้ Interface ที่สร้างขึ้นแทน {} ---
-const MOCK_HOME_DATA: HomeData = {
-// ----------------------------------------
-  monthIncome: 150000,
-  monthExpense: 51850,
-  pendingDocs: 7,
-  latestTx: [
-    { id: 1, date: new Date(Date.now() - 86400000).toISOString(), type: 'INCOME', amount: 150000, note: 'โอนเข้าโครงการ A' },
-    { id: 2, date: new Date(Date.now() - 172800000).toISOString(), type: 'EXPENSE', amount: 4200, note: 'ค่าน้ำมันรถบริษัท' },
-    { id: 3, date: new Date(Date.now() - 259200000).toISOString(), type: 'EXPENSE', amount: 9850, note: 'ค่ากาแฟและอาหารทีม' },
-    { id: 4, date: new Date(Date.now() - 345600000).toISOString(), type: 'EXPENSE', amount: 37800, note: 'ค่าเช่าออฟฟิศ' },
-  ],
-};
-function CardStat({ title, value }: { title: string; value: string }) { /* ... component code ... */
+function CardStat({ title, value }: { title: string; value: string }) {
   return (
     <div className="rounded-xl border border-gray-200 p-4 shadow-sm bg-white hover:shadow-md transition-shadow duration-200">
       <div className="text-sm text-gray-500 mb-1">{title}</div>
@@ -60,13 +42,12 @@ function CardStat({ title, value }: { title: string; value: string }) { /* ... c
     </div>
   );
 }
-function formatMoney(n: number) { /* ... function code ... */
+function formatMoney(n: number) {
   const v = Number(n || 0);
   return v.toLocaleString('th-TH', { style: 'currency', currency: 'THB', minimumFractionDigits: 0, maximumFractionDigits: 0 });
 }
 // ------------------------------------
 
-// สร้าง Map เพื่อเชื่อมชื่อ Tab กับไอคอน (เหมือนเดิม)
 const tabIcons: { [key: string]: React.ElementType } = {
     'หน้าหลัก': LayoutDashboard,
     'การเงิน': CreditCard,
@@ -79,31 +60,113 @@ const tabIcons: { [key: string]: React.ElementType } = {
 // --- Component หลัก ---
 export default function DashboardPage() {
     const router = useRouter();
+    const searchParams = useSearchParams();
+    
     const [activeTab, setActiveTab] = useState('หน้าหลัก');
     const [selectedBusiness, setSelectedBusiness] = useState(businesses[0]);
+    
+    // --- 3. สร้าง State สำหรับ User และ Data ---
+    const [user, setUser] = useState<UserProfile | null>(null); // State สำหรับ User จริง
+    const [dashboardData, setDashboardData] = useState<HomeData | null>(null);
+    const [isLoading, setIsLoading] = useState(true); // State โหลดรวม (User + Data)
+    const [error, setError] = useState<string | null>(null);
+    // ----------------------------------------
 
-    const handleTabClick = (tabName: string) => {
-        setActiveTab(tabName);
-    };
+    const businessId = searchParams.get('businessId');
 
+    // 4. useEffect สำหรับ Fetch ข้อมูล (User และ Dashboard Data)
+    useEffect(() => {
+        if (!businessId) {
+            router.push('/select');
+            return;
+        }
+
+        const fetchData = async () => {
+            setIsLoading(true);
+            setError(null);
+            try {
+                // --- 5. ดึงข้อมูล User และ Dashboard พร้อมกัน ---
+                const [userResponse, dataResponse] = await Promise.all([
+                    fetch('/api/me'), // เรียก API ใหม่
+                    fetch(`/api/dashboard?businessId=${businessId}`)
+                ]);
+                // -----------------------------------------
+
+                // 6. ตรวจสอบ User
+                if (!userResponse.ok) {
+                    // ถ้าดึง User ไม่ผ่าน (เช่น Token หมดอายุ) ให้เด้งไปหน้า Login
+                    throw new Error('Failed to fetch user data');
+                }
+                const userData: UserProfile = await userResponse.json();
+                setUser(userData); // <-- 8. ตั้งค่า User จริง!
+
+                // 7. ตรวจสอบ Dashboard Data
+                if (!dataResponse.ok) {
+                    const errData = await dataResponse.json();
+                    throw new Error(errData.message || 'Failed to fetch dashboard data');
+                }
+                const data: HomeData = await dataResponse.json();
+                setDashboardData(data);
+                
+            } catch (err: unknown) {
+                let message = 'เกิดข้อผิดพลาดในการดึงข้อมูล';
+                if (err instanceof Error) {
+                    message = err.message;
+                    if (message.includes('fetch user')) {
+                        // ถ้าดึง User ไม่ผ่าน ให้เด้งไป Login
+                        router.push('/login');
+                        return;
+                    }
+                }
+                setError(message);
+                console.error(err);
+            } finally {
+                setIsLoading(false); // 9. โหลดเสร็จ
+            }
+        };
+
+        fetchData();
+    }, [businessId, router]); // ทำงานใหม่เมื่อ businessId เปลี่ยน
+
+    // (ฟังก์ชัน handle... เหมือนเดิม)
+    const handleTabClick = (tabName: string) => { setActiveTab(tabName); };
     const handleSelectBusiness = (business: { id: string, name: string }) => {
         setSelectedBusiness(business);
+        router.push(`/dashboard?businessId=${business.id}`);
     };
-
-    // --- เพิ่มฟังก์ชัน Logout ---
-    const handleLogout = () => {
+    const handleLogout = async () => { 
         console.log("Logging out...");
-        router.push('/login');
+        try {
+            await fetch('/api/logout'); 
+        } catch (error) {
+            console.error("Failed to logout:", error);
+        } finally {
+            router.push('/login');
+        }
     };
-    // -------------------------
-
+    
     const ActiveIcon = tabIcons[activeTab] || HelpCircle;
 
-    // ฟังก์ชันสำหรับ Render เนื้อหาตาม Tab (เหมือนเดิม)
+    // ฟังก์ชัน Render เนื้อหาตาม Tab
     const renderTabContent = () => {
+        // --- 10. เปลี่ยนไปใช้ isLoading (ที่รวม User) ---
+        if (isLoading) {
+            return (
+                <div className="flex justify-center items-center py-20">
+                    <Loader2 className="w-8 h-8 text-gray-400 animate-spin" />
+                    <span className="ml-3 text-gray-500">กำลังโหลดข้อมูล...</span>
+                </div>
+            );
+        }
+        if (error) {
+            return <div className="text-center text-red-500 py-10">เกิดข้อผิดพลาด: {error}</div>;
+        }
+        // -------------------------------------------
+
         switch (activeTab) {
             case 'หน้าหลัก':
-                const data = MOCK_HOME_DATA;
+                if (!dashboardData) return <div className="text-center text-gray-500 py-10">ไม่พบข้อมูล Dashboard</div>;
+                const data = dashboardData;
                 return (
                     <>
                         <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
@@ -112,6 +175,7 @@ export default function DashboardPage() {
                                  {activeTab} ({selectedBusiness.name})
                              </h1>
                         </div>
+                        {/* (โค้ดแสดงผล การ์ด 4 ใบ + ตาราง เหมือนเดิม) */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
                             <CardStat title="รายรับเดือนนี้" value={formatMoney(data.monthIncome)} />
                             <CardStat title="รายจ่ายเดือนนี้" value={formatMoney(data.monthExpense)} />
@@ -160,7 +224,7 @@ export default function DashboardPage() {
                     </>
                 );
              default:
-                 return (
+                 return ( 
                      <>
                           <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
                              <ActiveIcon className="w-6 h-6 text-teal-600 mr-3 flex-shrink-0" />
@@ -176,13 +240,13 @@ export default function DashboardPage() {
 
     return (
         <DashboardLayout
-            businesses={businesses}
+            businesses={businesses} 
             selectedBusiness={selectedBusiness}
-            user={user}
+            user={user} // <-- 11. ส่ง user (ที่เป็น state) เข้าไป
             onSelectBusiness={handleSelectBusiness}
             activeTab={activeTab}
             onTabClick={handleTabClick}
-            onLogout={handleLogout}
+            onLogout={handleLogout} 
         >
             <div className="bg-white p-6 md:p-8 rounded-lg shadow-sm border border-gray-200">
                 {renderTabContent()}
