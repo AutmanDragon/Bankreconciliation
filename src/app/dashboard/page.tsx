@@ -5,22 +5,17 @@ import { useRouter, useSearchParams } from 'next/navigation';
 
 import { LayoutDashboard, CreditCard, ArrowDownLeft, ArrowUpRight, FileText, Settings, HelpCircle, Loader2 } from 'lucide-react';
 
-// --- 1. Import Layout และ Type User ---
-import DashboardLayout from '../components/dashboard/DashboardLayout';
+// --- Import ---
+import DashboardLayout, { UserProfile } from '../components/dashboard/DashboardLayout';
+import DocumentsTab from '../components/dashboard/DocumentsTab';
 // ------------------------------------
 
-// --- ข้อมูลตัวอย่างและ State ---
-// (ข้อมูล businesses ยังเป็น Mock - เราจะดึงข้อมูลนี้พร้อมกับ User)
-const businesses = [
-    { id: '1', name: 'บริษัท โชคดี จำกัด' },
-    { id: '2', name: 'ห้างหุ้นส่วน มีสุข' },
-];
-
-// --- 2. ลบ User Mock Data ทิ้ง ---
-// const user = { ... }; // <--- ลบส่วนนี้
-// -----------------------------
-
-// (Interface HomeData, Tx, CardStat, formatMoney ... เหมือนเดิม)
+// (Interface Business, HomeData, Tx, CardStat, formatMoney ... เหมือนเดิม)
+interface Business {
+  id: string;
+  name: string; 
+  office: string;
+}
 interface HomeData {
   monthIncome: number;
   monthExpense: number;
@@ -63,18 +58,17 @@ export default function DashboardPage() {
     const searchParams = useSearchParams();
     
     const [activeTab, setActiveTab] = useState('หน้าหลัก');
-    const [selectedBusiness, setSelectedBusiness] = useState(businesses[0]);
     
-    // --- 3. สร้าง State สำหรับ User และ Data ---
-    const [user, setUser] = useState<UserProfile | null>(null); // State สำหรับ User จริง
+    const [user, setUser] = useState<UserProfile | null>(null);
+    const [businesses, setBusinesses] = useState<Business[]>([]); 
+    const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null); 
     const [dashboardData, setDashboardData] = useState<HomeData | null>(null);
-    const [isLoading, setIsLoading] = useState(true); // State โหลดรวม (User + Data)
+    const [isLoading, setIsLoading] = useState(true); 
     const [error, setError] = useState<string | null>(null);
-    // ----------------------------------------
 
     const businessId = searchParams.get('businessId');
 
-    // 4. useEffect สำหรับ Fetch ข้อมูล (User และ Dashboard Data)
+    // (useEffect ... เหมือนเดิม)
     useEffect(() => {
         if (!businessId) {
             router.push('/select');
@@ -85,35 +79,55 @@ export default function DashboardPage() {
             setIsLoading(true);
             setError(null);
             try {
-                // --- 5. ดึงข้อมูล User และ Dashboard พร้อมกัน ---
-                const [userResponse, dataResponse] = await Promise.all([
-                    fetch('/api/me'), // เรียก API ใหม่
-                    fetch(`/api/dashboard?businessId=${businessId}`)
+                // (Promise.all ดึง 3 ส่วน ... เหมือนเดิม)
+                const [userResponse, dataResponse, businessesResponse] = await Promise.all([
+                    fetch('/api/me'), 
+                    fetch(`/api/dashboard?businessId=${businessId}`), 
+                    fetch('/api/businesses') 
                 ]);
-                // -----------------------------------------
 
-                // 6. ตรวจสอบ User
-                if (!userResponse.ok) {
-                    // ถ้าดึง User ไม่ผ่าน (เช่น Token หมดอายุ) ให้เด้งไปหน้า Login
-                    throw new Error('Failed to fetch user data');
-                }
+                // (ตรวจสอบ User ... เหมือนเดิม)
+                if (!userResponse.ok) throw new Error('Failed to fetch user data');
                 const userData: UserProfile = await userResponse.json();
-                setUser(userData); // <-- 8. ตั้งค่า User จริง!
+                setUser(userData); 
 
-                // 7. ตรวจสอบ Dashboard Data
+                // (ตรวจสอบ Dashboard Data ... เหมือนเดิม)
                 if (!dataResponse.ok) {
                     const errData = await dataResponse.json();
                     throw new Error(errData.message || 'Failed to fetch dashboard data');
                 }
                 const data: HomeData = await dataResponse.json();
                 setDashboardData(data);
+
+                // (ตรวจสอบ Business List ... เหมือนเดิม)
+                if (!businessesResponse.ok) {
+                    const errData = await businessesResponse.json();
+                    throw new Error(errData.message || 'Failed to fetch businesses');
+                }
+                const businessesDataRaw: { id: string, businessName: string, office: string }[] = await businessesResponse.json();
+                const businessesData: Business[] = businessesDataRaw.map(b => ({
+                    id: b.id,
+                    name: b.businessName, 
+                    office: b.office
+                }));
+                setBusinesses(businessesData); 
+
+                // (ตั้งค่า Business ที่ถูกเลือก ... เหมือนเดิม)
+                const currentBusiness = businessesData.find(b => b.id === businessId);
+                if (currentBusiness) {
+                    setSelectedBusiness(currentBusiness);
+                } else if (businessesData.length > 0) {
+                    setSelectedBusiness(businessesData[0]);
+                    router.push(`/dashboard?businessId=${businessesData[0].id}`); 
+                } else {
+                    router.push('/create');
+                }
                 
             } catch (err: unknown) {
                 let message = 'เกิดข้อผิดพลาดในการดึงข้อมูล';
                 if (err instanceof Error) {
                     message = err.message;
                     if (message.includes('fetch user')) {
-                        // ถ้าดึง User ไม่ผ่าน ให้เด้งไป Login
                         router.push('/login');
                         return;
                     }
@@ -121,17 +135,15 @@ export default function DashboardPage() {
                 setError(message);
                 console.error(err);
             } finally {
-                setIsLoading(false); // 9. โหลดเสร็จ
+                setIsLoading(false); 
             }
         };
-
         fetchData();
-    }, [businessId, router]); // ทำงานใหม่เมื่อ businessId เปลี่ยน
+    }, [businessId, router]); 
 
     // (ฟังก์ชัน handle... เหมือนเดิม)
     const handleTabClick = (tabName: string) => { setActiveTab(tabName); };
-    const handleSelectBusiness = (business: { id: string, name: string }) => {
-        setSelectedBusiness(business);
+    const handleSelectBusiness = (business: { id: string; name: string; }) => { 
         router.push(`/dashboard?businessId=${business.id}`);
     };
     const handleLogout = async () => { 
@@ -147,34 +159,24 @@ export default function DashboardPage() {
     
     const ActiveIcon = tabIcons[activeTab] || HelpCircle;
 
-    // ฟังก์ชัน Render เนื้อหาตาม Tab
     const renderTabContent = () => {
-        // --- 10. เปลี่ยนไปใช้ isLoading (ที่รวม User) ---
-        if (isLoading) {
-            return (
-                <div className="flex justify-center items-center py-20">
-                    <Loader2 className="w-8 h-8 text-gray-400 animate-spin" />
-                    <span className="ml-3 text-gray-500">กำลังโหลดข้อมูล...</span>
-                </div>
-            );
-        }
-        if (error) {
-            return <div className="text-center text-red-500 py-10">เกิดข้อผิดพลาด: {error}</div>;
-        }
-        // -------------------------------------------
+        const renderHeader = (
+            <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
+                <ActiveIcon className="w-6 h-6 text-teal-600 mr-3 flex-shrink-0" />
+                <h1 className="text-xl md:text-2xl font-semibold text-gray-800">
+                    {activeTab} ({selectedBusiness?.name}) 
+                </h1>
+            </div>
+        );
 
         switch (activeTab) {
             case 'หน้าหลัก':
+                // (case 'หน้าหลัก' ... เหมือนเดิม)
                 if (!dashboardData) return <div className="text-center text-gray-500 py-10">ไม่พบข้อมูล Dashboard</div>;
                 const data = dashboardData;
                 return (
                     <>
-                        <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
-                             <ActiveIcon className="w-6 h-6 text-teal-600 mr-3 flex-shrink-0" />
-                             <h1 className="text-xl md:text-2xl font-semibold text-gray-800">
-                                 {activeTab} ({selectedBusiness.name})
-                             </h1>
-                        </div>
+                        {renderHeader}
                         {/* (โค้ดแสดงผล การ์ด 4 ใบ + ตาราง เหมือนเดิม) */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
                             <CardStat title="รายรับเดือนนี้" value={formatMoney(data.monthIncome)} />
@@ -223,26 +225,45 @@ export default function DashboardPage() {
                         </div>
                     </>
                 );
-             default:
+            
+            // --- 3. แก้ไข Case "เอกสาร" ---
+            case 'เอกสาร':
+                return (
+                    <>
+                        {renderHeader}
+                        {/* 4. ส่ง businessId ที่เลือกอยู่ (selectedBusiness.id) ไปให้ DocumentsTab */}
+                        {/* (ใช้ ? เพื่อป้องกัน Error ตอนที่ selectedBusiness ยังเป็น null) */}
+                        <DocumentsTab businessId={selectedBusiness?.id || ''} />
+                    </>
+                );
+            // ------------------------------------
+
+             default: // (สำหรับ Tab อื่นๆ ที่ยังไม่มีเนื้อหา)
                  return ( 
                      <>
-                          <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
-                             <ActiveIcon className="w-6 h-6 text-teal-600 mr-3 flex-shrink-0" />
-                             <h1 className="text-xl md:text-2xl font-semibold text-gray-800">
-                                 {activeTab} ({selectedBusiness.name})
-                             </h1>
-                         </div>
-                         <p>เนื้อหาสำหรับส่วน "{activeTab}" จะแสดงที่นี่...</p>
+                          {renderHeader}
+                          <p>เนื้อหาสำหรับส่วน "{activeTab}" จะแสดงที่นี่...</p>
                      </>
                  );
         }
     };
+    // -----------------------------------
+
+    // (ส่วน Loading เหมือนเดิม)
+    if (isLoading || !user || !selectedBusiness) {
+        return (
+            <div className="min-h-screen flex items-center justify-center bg-gray-50">
+                <Loader2 className="w-10 h-10 text-teal-500 animate-spin" />
+            </div>
+        );
+    }
+    // -----------------------------------------------------------
 
     return (
         <DashboardLayout
             businesses={businesses} 
-            selectedBusiness={selectedBusiness}
-            user={user} // <-- 11. ส่ง user (ที่เป็น state) เข้าไป
+            selectedBusiness={selectedBusiness} 
+            user={user} 
             onSelectBusiness={handleSelectBusiness}
             activeTab={activeTab}
             onTabClick={handleTabClick}

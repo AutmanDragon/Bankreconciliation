@@ -10,10 +10,15 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// 1. เพิ่ม Enum (ชุดของค่า) สำหรับ Role
+// (Enum UserRole, DocumentStatus ... เหมือนเดิม)
 enum UserRole {
-  USER  // ผู้ใช้ทั่วไป
-  ADMIN // ผู้ดูแลระบบ
+  USER
+  ADMIN
+}
+enum DocumentStatus {
+  PENDING
+  RECONCILED
+  ERROR
 }
 
 model User {
@@ -23,30 +28,52 @@ model User {
   password  String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  role      UserRole @default(USER)
 
-  // 2. เพิ่มคอลัมน์ role โดยมีค่าเริ่มต้นเป็น 'USER'
-  role UserRole @default(USER)
+  passwordResetToken   String?   @unique
+  passwordResetExpires DateTime?
 
-  // เพิ่ม 2 บรรทัดนี้สำหรับฟีเจอร์รีเซ็ตรหัสผ่าน
-  passwordResetToken   String?   @unique // Token ที่เข้ารหัสแล้ว (optional)
-  passwordResetExpires DateTime? // วันหมดอายุของ Token (optional)
-
-  businesses Business[] // ความสัมพันธ์: User หนึ่งคนมีได้หลาย Business
+  businesses Business[]
+  documents Document[]
 }
 
 model Business {
   id             String   @id @default(cuid())
   businessType   String
   office         String
-  branchCode     String? // Optional
+  branchCode     String?
   businessName   String
   taxId          String
   address        String
-  contact        String? // Optional
+  contact        String?
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   
   owner   User   @relation(fields: [ownerId], references: [id])
   ownerId String
+
+  documents Document[]
 }
 
+model Document {
+  id           String   @id @default(cuid())
+  fileName     String
+  fileSize     Int
+  importType   String
+  status       DocumentStatus @default(PENDING)
+  uploadedAt   DateTime @default(now())
+  
+  // --- 1. ลบ "content" (แผนเก่า) ---
+  // content      String   @db.Text // (ลบออก)
+  
+  // --- 2. เพิ่ม "filePath" (แผนใหม่) ---
+  // นี่คือ "ที่อยู่" ของไฟล์ใน Supabase Storage
+  filePath     String
+  // ------------------------------------
+  
+  owner   User   @relation(fields: [ownerId], references: [id])
+  ownerId String
+  
+  business   Business @relation(fields: [businessId], references: [id])
+  businessId String
+}
