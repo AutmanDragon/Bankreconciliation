@@ -2,13 +2,29 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import dynamic from 'next/dynamic'; 
 
 import { LayoutDashboard, CreditCard, ArrowDownLeft, ArrowUpRight, FileText, Settings, HelpCircle, Loader2 } from 'lucide-react';
-
-// --- Import ---
 import DashboardLayout, { UserProfile } from '../components/dashboard/DashboardLayout';
-import DocumentsTab from '../components/dashboard/DocumentsTab';
-// ------------------------------------
+
+// 1. Import 'DocumentsTab' (แบบ Dynamic)
+const DocumentsTab = dynamic(
+  () => import('../components/dashboard/DocumentsTab'),
+  { 
+    ssr: false,
+    loading: () => (
+      <div className="flex justify-center items-center py-20">
+        <Loader2 className="w-8 h-8 text-gray-400 animate-spin" />
+        <span className="ml-3 text-gray-500">กำลังโหลดเครื่องมือเอกสาร...</span>
+      </div>
+    )
+  }
+);
+
+// --- 2. Import 'SettingsTab' (แบบธรรมดา) ---
+// (เพราะไฟล์นี้ไม่มี Library ที่พังตอน SSR)
+import SettingsTab from '../components/dashboard/SettingsTab';
+// ----------------------------------------
 
 // (Interface Business, HomeData, Tx, CardStat, formatMoney ... เหมือนเดิม)
 interface Business {
@@ -49,7 +65,7 @@ const tabIcons: { [key: string]: React.ElementType } = {
     'รายรับ': ArrowDownLeft,
     'รายจ่าย': ArrowUpRight,
     'เอกสาร': FileText,
-    'ตั้งค่า': Settings,
+    'ตั้งค่า': Settings, // <-- Icon นี้ถูกใช้โดย Tab "ตั้งค่า"
 };
 
 // --- Component หลัก ---
@@ -68,7 +84,7 @@ export default function DashboardPage() {
 
     const businessId = searchParams.get('businessId');
 
-    // (useEffect ... เหมือนเดิม)
+    // (useEffect สำหรับ Fetch ข้อมูล ... เหมือนเดิม)
     useEffect(() => {
         if (!businessId) {
             router.push('/select');
@@ -159,6 +175,7 @@ export default function DashboardPage() {
     
     const ActiveIcon = tabIcons[activeTab] || HelpCircle;
 
+    // --- 3. อัปเดตฟังก์ชัน Render เนื้อหา ---
     const renderTabContent = () => {
         const renderHeader = (
             <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
@@ -226,14 +243,20 @@ export default function DashboardPage() {
                     </>
                 );
             
-            // --- 3. แก้ไข Case "เอกสาร" ---
             case 'เอกสาร':
                 return (
                     <>
                         {renderHeader}
-                        {/* 4. ส่ง businessId ที่เลือกอยู่ (selectedBusiness.id) ไปให้ DocumentsTab */}
-                        {/* (ใช้ ? เพื่อป้องกัน Error ตอนที่ selectedBusiness ยังเป็น null) */}
                         <DocumentsTab businessId={selectedBusiness?.id || ''} />
+                    </>
+                );
+            
+            // --- 4. เพิ่ม Case สำหรับ "ตั้งค่า" ---
+            case 'ตั้งค่า':
+                return (
+                    <>
+                        {renderHeader}
+                        <SettingsTab /> {/* <-- เรียกใช้คอมโพเนนต์ใหม่ */}
                     </>
                 );
             // ------------------------------------

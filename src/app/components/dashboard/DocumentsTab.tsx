@@ -1,10 +1,11 @@
 'use client';
 
-// (Imports ... เหมือนเดิม)
+// 1. Imports: เพิ่ม 'useCallback' (จากโค้ดเดิม) และ 'xlsx', 'ocrAny'
 import { useEffect, useMemo, useRef, useState, type ReactNode, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, Upload, ScanText, FileText, Trash2, Loader2 } from 'lucide-react';
-// import { createClient } from '@supabase/supabase-js'; // 1. ลบ Import นี้ (เราจะไม่ใช้ Client ฝั่ง Frontend ดาวน์โหลด)
+import * as XLSX from 'xlsx'; // <--- เพิ่ม Import นี้
+import { ocrAny } from '../../lib/ocr'; // <--- เพิ่ม Import นี้
 
 // (Interface Document, Types, Portal, Modals ... เหมือนเดิม)
 interface Document {
@@ -21,6 +22,10 @@ interface Document {
 }
 type FilterTab = 'ทั้งหมด' | 'บัญชีกิจการ' | 'ใบแจ้งยอดธนาคาร' | 'อื่นๆ';
 type ImportType = 'บัญชีกิจการ' | 'ใบแจ้งยอดธนาคาร' | 'อื่นๆ';
+// --- 2. เพิ่ม OcrType ที่ขาดไป ---
+type OcrType = "บัญชีกิจการ" | "ใบแจ้งยอดธนาคาร";
+// ------------------------------
+
 function Portal({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -61,86 +66,111 @@ function ModalBase({ title, onClose, children, footer }: { title: string; onClos
     </Portal>
   );
 }
-function OcrModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-   /* ... โค้ด Modal OCR เหมือนเดิม ... */
-   const [kind, setKind] = useState<'บัญชีกิจการ' | 'ใบแจ้งยอดธนาคาร'>('บัญชีกิจการ');
+
+// --- 3. แก้ไข OcrModal (จากโค้ดใหม่) ---
+function OcrModal({
+  open,
+  onClose,
+  onConfirm,
+  progressMsg,
+  isWorking,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: (p: { file: File; docType: OcrType }) => void;
+  progressMsg: string;
+  isWorking: boolean;
+}) {
+  const [kind, setKind] = useState<OcrType>("บัญชีกิจการ");
+  const [file, setFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setKind("บัญชีกิจการ");
+      setFile(null);
+    }
+  }, [open]);
 
   if (!open) return null;
 
   return (
-    <ModalBase
-      title="อ่านข้อมูลจากรูปภาพ (OCR)"
-      onClose={onClose}
-      footer={
-        <div className="flex justify-center gap-3">
-          <button
-            className="rounded-full bg-gray-200 px-5 py-2 text-sm text-gray-700 hover:bg-gray-300 transition-colors"
-            onClick={onClose}
-          >
-            ยกเลิก
-          </button>
-          <button
-            className="rounded-full bg-teal-600 px-5 py-2 text-sm text-white hover:bg-teal-700 transition-colors"
-            onClick={() => alert(`ยืนยัน OCR: ประเภท ${kind}`)}
-          >
-            ยืนยัน
-          </button>
-        </div>
-      }
-    >
-      <div className="flex flex-wrap items-center justify-center gap-8">
-        {(['บัญชีกิจการ', 'ใบแจ้งยอดธนาคาร'] as ('บัญชีกิจการ' | 'ใบแจ้งยอดธนาคาร')[]).map((k) => (
-          <label key={k} className="inline-flex cursor-pointer items-center gap-2 text-gray-700">
-            <input
-              type="radio"
-              name="ocrType"
-              checked={kind === k}
-              onChange={() => setKind(k)}
-              className="h-5 w-5 appearance-none rounded-full border-2 border-gray-300 checked:bg-teal-600 checked:border-teal-600 outline-none ring-offset-2 focus-visible:ring-2 focus-visible:ring-teal-500 transition-colors cursor-pointer"
-            />
-            {k}
-          </label>
-        ))}
-      </div>
+    // 4. แก้ไข: เปลี่ยน ModalBase เป็น <Portal> และ <div cardRef>
+    // (เพื่อให้ Hook useOnClickOutside ภายนอกทำงานกับ Modal นี้ได้)
+    <Portal>
+      <div className="fixed inset-0 z-[10000] animate-fade-in-fast">
+        <div className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" />
+        <div className="absolute inset-0 grid place-items-center p-4">
+          {/* (เราจะไม่ใช้ ModalBase ที่นี่ เพราะ OcrModal มีดีไซน์ของตัวเอง) */}
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-xl ring-1 ring-black/5 p-6">
+            <h2 className="text-xl font-semibold text-center">OCR จากไฟล์</h2>
 
-      <div
-        className="mt-6 rounded-2xl border-2 border-dashed border-gray-300 bg-gray-50/60 p-8 transition-colors hover:border-teal-500 hover:bg-teal-50"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          const f = e.dataTransfer.files?.[0];
-          if (f) alert(`ลากไฟล์มา: ${f.name}`);
-        }}
-      >
-        <div className="grid place-items-center gap-2 text-center">
-          <ScanText className="w-8 h-8 text-gray-400" />
-          <div className="text-sm text-gray-600">
-            ลากไฟล์รูปภาพมาวางหรือ{' '}
-            <button
-              className="text-teal-700 font-medium underline underline-offset-2 hover:text-teal-800"
-              onClick={() => fileInputRef.current?.click()}
+            <div className="mt-4 flex justify-center gap-6">
+              {(["บัญชีกิจการ", "ใบแจ้งยอดธนาคาร"] as OcrType[]).map((t) => (
+                <label key={t} className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="type"
+                    checked={kind === t}
+                    onChange={() => setKind(t)}
+                    className="h-4 w-4 accent-teal-600"
+                  />
+                  {t}
+                </label>
+              ))}
+            </div>
+
+            <div
+              className="mt-5 rounded-xl border border-gray-200 bg-gray-50 p-6 text-center cursor-pointer hover:bg-gray-100 transition"
+              onClick={() => !isWorking && fileInputRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (isWorking) return;
+                const f = e.dataTransfer.files?.[0];
+                if (f) setFile(f);
+              }}
             >
-              ค้นหา
-            </button>{' '}
-            จากเครื่องของคุณ
+              <p className="text-sm text-gray-600 mb-1">ลากไฟล์มาวาง หรือคลิกเพื่อเลือก</p>
+              <p className="text-xs text-gray-500">รองรับ .jpg, .png, .pdf</p>
+              {file && <p className="text-sm mt-2 text-teal-700">📁 {file.name}</p>}
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*,application/pdf"
+              hidden
+              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            />
+
+            {isWorking && (
+              <p className="mt-3 text-xs text-gray-600 text-center">{progressMsg}</p>
+            )}
+
+            <div className="mt-5 flex justify-center gap-3">
+              <button
+                onClick={() => !isWorking && onClose()}
+                className="px-5 py-2 rounded-full bg-gray-200 text-sm hover:bg-gray-300 disabled:opacity-50"
+                disabled={isWorking}
+              >
+                ยกเลิก
+              </button>
+              <button
+                onClick={() => file && onConfirm({ file, docType: kind })}
+                disabled={!file || isWorking}
+                className="px-5 py-2 rounded-full bg-teal-600 text-white text-sm hover:bg-teal-700 disabled:opacity-50"
+              >
+                {isWorking ? "กำลัง OCR..." : "ยืนยัน"}
+              </button>
+            </div>
           </div>
-           <p className="text-xs text-gray-500">รองรับ: PDF (รูปภาพ), JPG, PNG</p>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png"
-            className="hidden"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) alert(`เลือกไฟล์: ${f.name}`);
-            }}
-          />
         </div>
       </div>
-    </ModalBase>
+    </Portal>
   );
 }
+// ------------------------------------
+
 // (ImportModal ... เหมือนเดิม)
 function ImportModal({ open, onClose, businessId, onUploadSuccess }: { 
   open: boolean; 
@@ -295,29 +325,30 @@ function ImportModal({ open, onClose, businessId, onUploadSuccess }: {
   );
 }
 
-// --- 2. ลบ Supabase Client (Frontend) ทิ้ง ---
-// (เราจะเรียก API ของเราแทน)
-// ----------------------------------------
-
 // --- คอมโพเนนต์หลักของ Tab เอกสาร ---
 export default function DocumentsTab({ businessId }: { businessId: string }) {
   const [active, setActive] = useState<FilterTab>('ทั้งหมด');
   const [openImport, setOpenImport] = useState(false);
   const [openOcr, setOpenOcr] = useState(false);
   
-  const [downloading, setDownloading] = useState<string | null>(null); // State สำหรับ ID ที่กำลังโหลด
+  const [downloading, setDownloading] = useState<string | null>(null);
 
   const [documents, setDocuments] = useState<Document[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  
+  // --- 5. State สำหรับ OCR (จากโค้ดใหม่) ---
+  const [progress, setProgress] = useState("");
+  const [isWorking, setIsWorking] = useState(false);
+  // ------------------------------------
 
   const tabs: FilterTab[] = useMemo(
     () => ['ทั้งหมด', 'บัญชีกิจการ', 'ใบแจ้งยอดธนาคาร', 'อื่นๆ'],
     []
   );
 
+  // (fetchDocuments, useEffect, filteredDocuments, StatusBadge, handleDownload ... เหมือนเดิม)
   const fetchDocuments = useCallback(async () => {
-    // (ฟังก์ชัน fetchDocuments ... เหมือนเดิม)
     if (!businessId) return;
     setIsLoading(true);
     setError(null);
@@ -348,7 +379,6 @@ export default function DocumentsTab({ businessId }: { businessId: string }) {
   }, [documents, active]);
   
   const StatusBadge = ({ status }: { status: 'PENDING' | 'RECONCILED' | 'ERROR' }) => {
-    // (โค้ด StatusBadge ... เหมือนเดิม)
     let colors = '';
     let text = '';
     switch (status) {
@@ -359,42 +389,70 @@ export default function DocumentsTab({ businessId }: { businessId: string }) {
     return <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${colors}`}>{text}</span>;
   };
 
-  // --- 3. แก้ไขฟังก์ชัน handleDownload ---
   const handleDownload = async (docId: string, filePath: string, fileName: string) => {
-    setDownloading(docId); // เริ่มหมุน
+    setDownloading(docId); 
     try {
-      // 3.1 เรียก API 'download' ที่เราสร้างขึ้น
       const response = await fetch('/api/documents/download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ filePath: filePath }),
       });
-
       if (!response.ok) {
         const errData = await response.json();
         throw new Error(errData.message || 'ไม่สามารถรับลิงก์ดาวน์โหลดได้');
       }
-
       const data: { url: string } = await response.json();
-
-      // 3.2 สร้างลิงก์ชั่วคราวเพื่อดาวน์โหลด
       const a = document.createElement('a');
-      a.href = data.url; // <-- ใช้ URL ที่มีลายเซ็น (Presigned URL)
-      a.download = fileName; // ตั้งชื่อไฟล์ตอนเซฟ
+      a.href = data.url;
+      a.download = fileName; 
       document.body.appendChild(a);
       a.click();
       a.remove();
-      // (เราไม่ต้องใช้ Blob หรือ revokeObjectURL อีกต่อไป)
-
     } catch (err) {
       console.error('Download Error:', err);
       let message = 'ไม่สามารถดาวน์โหลดไฟล์ได้';
       if (err instanceof Error) message = err.message;
       alert(message);
     } finally {
-      setDownloading(null); // หยุดหมุน
+      setDownloading(null); 
     }
   };
+
+  // --- 6. ฟังก์ชัน handleOcrConfirm (จากโค้ดใหม่) ---
+  async function handleOcrConfirm({ file, docType }: { file: File; docType: OcrType }) {
+    setIsWorking(true);
+    setProgress("กำลังเริ่ม OCR ...");
+
+    try {
+      const { text } = await ocrAny(file, (msg) => setProgress(msg)); // <-- เรียกใช้ ocrAny
+      setProgress("สร้างไฟล์ Excel ...");
+
+      // ใส่ข้อความลงเทมเพลตตามประเภท
+      const wsData =
+        docType === "บัญชีกิจการ"
+          ? [["ประเภทเอกสาร", docType], ["ข้อความ OCR"], [text]] // <-- แก้ไข: ลบ "" ที่เกินมา
+          : [["ประเภทเอกสาร", docType], ["ข้อความ OCR"], [text]]; // <-- แก้ไข: ลบ "" ที่เกินมา
+
+      const ws = XLSX.utils.aoa_to_sheet(wsData);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "OCR");
+
+      const filename = `${file.name.replace(/.[^.]+$/, "")}_${docType}.xlsx`; // <-- ปรับปรุงชื่อไฟล์
+      XLSX.writeFile(wb, filename);
+
+      setProgress("ดาวน์โหลดเสร็จ ✅");
+      setTimeout(() => {
+        setOpenOcr(false);
+        setIsWorking(false);
+        setProgress("");
+      }, 1200);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      alert("เกิดข้อผิดพลาด: " + msg);
+      setIsWorking(false);
+      setProgress("");
+    }
+  }
   // ---------------------------------
 
   return (
@@ -436,7 +494,7 @@ export default function DocumentsTab({ businessId }: { businessId: string }) {
         </div>
       </div>
 
-      {/* 4. ตารางข้อมูลจริง (อัปเดตปุ่ม Download) */}
+      {/* (ตารางข้อมูลจริง ... เหมือนเดิม) */}
       <div className="overflow-hidden rounded-xl bg-white ring-1 ring-gray-200">
         <table className="w-full text-sm divide-y divide-gray-100">
           <thead className="bg-gray-50">
@@ -490,6 +548,7 @@ export default function DocumentsTab({ businessId }: { businessId: string }) {
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
+                    {/* (เราย้ายปุ่ม OCR ไปไว้ใน Modal แล้ว) */}
                   </td>
                 </tr>
               ))
@@ -498,14 +557,24 @@ export default function DocumentsTab({ businessId }: { businessId: string }) {
         </table>
       </div>
 
-      {/* Modals */}
+      {/* 7. อัปเดตการเรียก OcrModal */}
       <ImportModal 
         open={openImport} 
         onClose={() => setOpenImport(false)} 
         businessId={businessId}
         onUploadSuccess={fetchDocuments}
       />
-      <OcrModal open={openOcr} onClose={() => setOpenOcr(false)} />
+      <OcrModal
+        open={openOcr}
+        onClose={() => {
+          setOpenOcr(false);
+          setIsWorking(false);
+          setProgress("");
+        }}
+        onConfirm={handleOcrConfirm}
+        progressMsg={progress}
+        isWorking={isWorking}
+      />
     </div>
   );
 }
