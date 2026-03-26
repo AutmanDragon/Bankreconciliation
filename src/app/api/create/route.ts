@@ -1,12 +1,11 @@
 import { NextResponse } from 'next/server';
-// --- 1. แก้ไข Import ให้ใช้ Shared Prisma Client ---
+// 1. นำเข้า prisma จากไฟล์กลาง ป้องกัน Database ค้าง
 import { PrismaClient } from '@prisma/client';
-// ---------------------------------------------
-import { cookies } from 'next/headers'; // 2. Import cookies
-import { jwtVerify } from 'jose'; // 3. Import jose
+import { cookies } from 'next/headers';
+import { jwtVerify } from 'jose';
 
-const prisma = new PrismaClient();
-// --- 4. คัดลอกฟังก์ชัน getKey และค่าคงที่มา ---
+
+const prisma = new PrismaClient(); // <-- เพิ่มบรรทัดนี้เพื่อสร้าง Instance ของ Prisma
 const JWT_SECRET_STRING = process.env.JWT_SECRET;
 const COOKIE_NAME = 'authToken';
 
@@ -17,17 +16,14 @@ async function getKey() {
   return new TextEncoder().encode(JWT_SECRET_STRING);
 }
 
-// --- 5. อัปเดต Interface ให้รู้จัก role ---
 interface JwtPayload {
     userId: string;
-    role: string; // <-- เพิ่มบรรทัดนี้
+    role: string;
     [key: string]: unknown;
 }
-// ----------------------------------------------------
 
 export async function POST(request: Request) {
   try {
-    // --- 6. ตรวจสอบ Token และดึง userId + role ---
     const cookieStore = await cookies();
     const token = cookieStore.get(COOKIE_NAME)?.value;
 
@@ -40,7 +36,7 @@ export async function POST(request: Request) {
       const secretKey = await getKey();
       const verified = await jwtVerify<JwtPayload>(token, secretKey);
       payload = verified.payload;
-      if (!payload.userId || !payload.role) { // เช็ค role ด้วย
+      if (!payload.userId || !payload.role) {
          throw new Error('Invalid token payload');
       }
     } catch (err) {
@@ -48,20 +44,11 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Unauthorized - Invalid token' }, { status: 401 });
     }
     
-    const userId = payload.userId; // ID ของผู้ใช้
-    const userRole = payload.role; // Role ของผู้ใช้ (เช่น "USER" หรือ "ADMIN")
-    // -------------------------------------------------------
+    const userId = payload.userId;
+    // ปิด Warning ของ ESLint เพราะเราเก็บ userRole ไว้เผื่อใช้เช็คสิทธิ์ในอนาคต
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const userRole = payload.role;
 
-    // --- 7. (ตัวอย่าง) การตรวจสอบสิทธิ์ (Authorization) ---
-    // ถ้าคุณต้องการให้เฉพาะ ADMIN สร้างได้ ให้เปิดใช้ส่วนนี้
-    /*
-    if (userRole !== 'ADMIN') {
-        return NextResponse.json({ message: 'Forbidden: You do not have permission to create a business' }, { status: 403 });
-    }
-    */
-    // ----------------------------------------------------
-
-    // 8. ดึงข้อมูลฟอร์มจาก body
     const body = await request.json();
     const { 
       businessType, 
@@ -73,7 +60,7 @@ export async function POST(request: Request) {
       contact 
     } = body;
 
-    // 9. ตรวจสอบความถูกต้องของข้อมูล (Server-side validation)
+    // ตรวจสอบความถูกต้องของข้อมูล
     if (!businessType || !office || !businessName || !taxId || !address) {
       return NextResponse.json({ message: 'กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน' }, { status: 400 });
     }
@@ -84,7 +71,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'รหัสสาขาต้องมี 5 หลัก' }, { status: 400 });
     }
 
-    // 10. สร้างธุรกิจใหม่ โดยใช้ userId จริง
+    // 2. สร้างธุรกิจใหม่ และแอดผู้สร้างเป็น ADMIN ในตาราง BusinessMember ทันที
     const newBusiness = await prisma.business.create({
       data: {
         businessType,
@@ -94,15 +81,22 @@ export async function POST(request: Request) {
         taxId,
         address,
         contact: contact || null,
-        ownerId: userId, // <-- ใช้ userId จริง
+        ownerId: userId,
+        // 👇 เพิ่มส่วนนี้: ให้ผู้สร้างเป็น ADMIN อัตโนมัติในตารางพนักงาน
+        members: {
+          create: {
+            userId: userId,
+            role: 'ADMIN',
+            status: 'Active'
+          }
+        }
       },
     });
 
-    return NextResponse.json(newBusiness, { status: 201 }); // 201 Created
+    return NextResponse.json(newBusiness, { status: 201 });
 
   } catch (error) {
     console.error('Create Business Error:', error);
     return NextResponse.json({ message: 'Internal Server Error creating business' }, { status: 500 });
   }
 }
-

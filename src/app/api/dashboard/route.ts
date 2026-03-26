@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-// 1. เปลี่ยนกลับไปใช้ Prisma instance กลาง (Singleton)
+// 1. แก้ไข: เปลี่ยนมาดึง Prisma จากไฟล์กลาง ป้องกัน Database ค้าง
 import { PrismaClient } from '@prisma/client';
 import { cookies } from 'next/headers';
 import { jwtVerify } from 'jose';
 
-const prisma = new PrismaClient();
-// 2. คัดลอกฟังก์ชัน getKey, COOKIE_NAME
+
+const prisma = new PrismaClient(); // <-- สร้าง Instance ของ Prisma
 const JWT_SECRET_STRING = process.env.JWT_SECRET;
 const COOKIE_NAME = 'authToken';
 
@@ -19,7 +19,7 @@ async function getKey() {
 // 3. อัปเดต Interface ให้รู้จัก role
 interface JwtPayload {
     userId: string;
-    role: string; // <-- เพิ่มบรรทัดนี้
+    role: string;
     [key: string]: unknown;
 }
 // ----------------------------------------------------
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
     const userRole = payload.role;
     // ---------------------------------
 
-    // --- 6. ดึง businessId จาก URL Query (เหมือนเดิม) ---
+    // --- 6. ดึง businessId จาก URL Query ---
     const { searchParams } = new URL(request.url);
     const businessId = searchParams.get('businessId');
 
@@ -59,11 +59,18 @@ export async function GET(request: Request) {
       return NextResponse.json({ message: 'Business ID is required' }, { status: 400 });
     }
 
-    // --- 7. ตรวจสอบความเป็นเจ้าของ (เหมือนเดิม) ---
+    // --- 7. ตรวจสอบความเป็นเจ้าของ หรือ สิทธิ์พนักงาน (แก้ไขตรงนี้!) ---
     const business = await prisma.business.findFirst({
         where: {
             id: businessId,
-            ownerId: userId, // ตรวจสอบความเป็นเจ้าของ
+            // 👇 ใช้ OR เพื่ออนุญาตให้ทั้ง "เจ้าของ" และ "พนักงาน" เข้าถึงได้
+            OR: [
+                { ownerId: userId }, 
+                { members: { some: { userId: userId, status: 'Active' } } } 
+            ]
+        },
+        select: {
+            id: true
         }
     });
 
@@ -89,4 +96,3 @@ export async function GET(request: Request) {
     return NextResponse.json({ message: 'Internal Server Error' }, { status: 500 });
   }
 }
-

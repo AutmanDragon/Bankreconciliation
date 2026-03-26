@@ -1,137 +1,97 @@
 'use client';
 
 import { useState } from 'react';
-import { UserPlus, ShieldPlus, Trash2, Search } from 'lucide-react';
+import { 
+  Building2, 
+  Users, 
+  BookOpen,
+  FileCog,
+  ChevronRight 
+} from 'lucide-react';
 
-// 1. สร้าง Type สำหรับสมาชิก (User/Admin)
-interface Member {
-  id: string;
-  email: string;
-  username: string;
-  role: 'ADMIN' | 'USER';
-}
+import BusinessSettings from './settings/BusinessSettings';
+import UserSettings from './settings/UserSettings';
+import DocumentSettings from './settings/DocumentSettings';
+import AccountingPolicySettings from './settings/AccountingPolicySettings';
 
-// 2. สร้างข้อมูลจำลอง (Mock Data)
-// (ในอนาคต เราจะดึงข้อมูลนี้มาจาก API)
-const MOCK_MEMBERS: Member[] = [
-  { id: '1', email: 'admin@example.com', username: 'สมชาย ใจดี (คุณ)', role: 'ADMIN' },
-  { id: '2', email: 'user1@example.com', username: 'สมหญิง รักงาน', role: 'USER' },
-  { id: '3', email: 'user2@example.com', username: 'วิชัย ขยันยิ่ง', role: 'USER' },
+const subTabs = [
+  { id: 'business', label: 'ตั้งค่ากิจการ', icon: Building2 },
+  { id: 'users', label: 'ผู้ใช้งาน', icon: Users },
+  { id: 'accounting', label: 'นโยบายบัญชี', icon: BookOpen }, 
+  { id: 'documents', label: 'ตั้งค่าเอกสาร', icon: FileCog }, 
 ];
 
-// --- คอมโพเนนต์หลักของ Tab ตั้งค่า ---
-export default function SettingsTab() {
-  const [members, setMembers] = useState(MOCK_MEMBERS);
-  const [searchTerm, setSearchTerm] = useState('');
+export default function SettingsTab({ businessId, userRole }: { businessId: string; userRole?: string }) {
+  const [activeSubTab, setActiveSubTab] = useState('business');
 
-  const handleAddUser = () => {
-    // TODO: เพิ่ม Logic สำหรับเปิด Modal เพิ่มผู้ใช้งาน
-    alert('เปิด Modal เพิ่มผู้ใช้งาน...');
-  };
+  // กรองเมนู "ผู้ใช้งาน" ออกถ้าสิทธิ์ไม่ใช่ ADMIN
+  const visibleTabs = subTabs.filter(tab => {
+    if (tab.id === 'users' && userRole?.toUpperCase() !== 'ADMIN') return false;
+    return true;
+  });
 
-  const handleAddAdmin = () => {
-    // TODO: เพิ่ม Logic สำหรับเปิด Modal เพิ่ม Admin
-    alert('เปิด Modal เพิ่ม Admin...');
-  };
-
-  const handleRemoveUser = (id: string) => {
-    // TODO: เพิ่ม Logic สำหรับเรียก API ลบผู้ใช้งาน
-    if (confirm('คุณแน่ใจหรือไม่ว่าต้องการลบผู้ใช้งานนี้?')) {
-      setMembers(members.filter(m => m.id !== id));
+  const renderContent = () => {
+    switch (activeSubTab) {
+      case 'business': return <BusinessSettings businessId={businessId} userRole={userRole} />;
+      case 'users': return <UserSettings businessId={businessId} />;
+      // 👇 เติม businessId และ userRole ส่งไปให้ลูกทั้ง 2 หน้า
+      case 'accounting': return <AccountingPolicySettings businessId={businessId} userRole={userRole} />;
+      case 'documents': return <DocumentSettings businessId={businessId} userRole={userRole} />;
+      default: return null;
     }
   };
 
-  // 3. กรองข้อมูลตามการค้นหา (เผื่อไว้)
-  const filteredMembers = members.filter(m => 
-    m.email.toLowerCase().includes(searchTerm.toLowerCase()) || 
-    m.username.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
   return (
-    <div className="space-y-6">
-      {/* 4. ส่วนหัว (ปุ่ม "เพิ่ม Admin" และ "เพิ่มผู้ใช้งาน") */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        {/* (หัวข้อ "ตั้งค่า" ถูกแสดงโดยหน้าแม่แล้ว) */}
-        <p className="text-sm text-gray-500">
-          ผู้ใช้งานในกิจการ {filteredMembers.length} คน (จำลอง)
-        </p>
-        <div className="flex items-center gap-2">
-          <button 
-            onClick={handleAddAdmin}
-            className="flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-medium text-gray-700 shadow-sm ring-1 ring-gray-200 hover:bg-gray-50 transition-colors"
-          >
-            <ShieldPlus className="w-4 h-4 text-gray-500" />
-            เพิ่ม Admin
-          </button>
-          <button 
-            onClick={handleAddUser}
-            className="flex items-center gap-2 rounded-xl bg-blue-500 text-white font-semibold px-4 py-2 text-sm shadow-sm hover:bg-blue-600 transition-colors"
-          >
-            <UserPlus className="w-4 h-4" />
-            เพิ่มผู้ใช้งาน
-          </button>
+    <div className="flex flex-col lg:flex-row gap-6 min-h-[600px] animate-fade-in">
+      
+      {/* --- Sidebar --- */}
+      <aside className="w-full lg:w-72 flex-shrink-0">
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden sticky top-24">
+            <div className="p-4 bg-gray-50/50 border-b border-gray-100">
+                <h2 className="font-semibold text-gray-800">การตั้งค่า</h2>
+                <p className="text-xs text-gray-500 mt-0.5">จัดการข้อมูลและระบบของคุณ</p>
+            </div>
+            <nav className="flex flex-col p-2 space-y-1">
+            {visibleTabs.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeSubTab === tab.id;
+                return (
+                <button
+                    key={tab.id}
+                    onClick={() => setActiveSubTab(tab.id)}
+                    className={`group flex items-center justify-between w-full p-3 rounded-xl text-left transition-all duration-200 ${
+                    isActive
+                        ? 'bg-teal-50 text-teal-700 shadow-sm ring-1 ring-teal-100'
+                        : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
+                    }`}
+                >
+                    <div className="flex items-center gap-3">
+                        <div className={`p-2 rounded-lg transition-colors ${isActive ? 'bg-white shadow-sm' : 'bg-gray-100 group-hover:bg-white group-hover:shadow-sm'}`}>
+                            <Icon className={`w-4 h-4 ${isActive ? 'text-teal-600' : 'text-gray-500'}`} />
+                        </div>
+                        <div>
+                            <span className="block text-sm font-medium">{tab.label}</span>
+                        </div>
+                    </div>
+                    {isActive && <ChevronRight className="w-4 h-4 text-teal-500" />}
+                </button>
+                );
+            })}
+            </nav>
+        </div>
+      </aside>
+
+      {/* --- Content --- */}
+      <div className="flex-1 min-w-0">
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 md:p-8 h-full">
+            {renderContent()}
         </div>
       </div>
-      
-      {/* 5. (ทางเลือก) เพิ่มช่องค้นหา */}
-      <div className="relative w-full md:w-1/3">
-        <input 
-          type="text"
-          placeholder="ค้นหาด้วยอีเมล หรือ ชื่อผู้ใช้งาน..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-teal-500"
-        />
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-      </div>
 
-      {/* 6. ตารางแสดงรายชื่อผู้ใช้งาน */}
-      <div className="overflow-hidden rounded-xl bg-white ring-1 ring-gray-200">
-        <table className="w-full text-sm divide-y divide-gray-100">
-          <thead className="bg-gray-100"> {/* Header สีเทา */}
-            <tr className="text-left text-gray-600">
-              <th className="px-4 py-3 font-medium">Email</th>
-              <th className="px-4 py-3 font-medium">ชื่อผู้ใช้งาน</th>
-              <th className="px-4 py-3 font-medium">สิทธิ์การใช้งาน</th>
-              <th className="px-4 py-3 font-medium text-center">จัดการ</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {filteredMembers.length > 0 ? (
-              filteredMembers.map(member => (
-                <tr key={member.id} className="hover:bg-gray-50 transition-colors duration-150">
-                  <td className="px-4 py-3 text-gray-800 font-medium">{member.email}</td>
-                  <td className="px-4 py-3 text-gray-600">{member.username}</td>
-                  <td className="px-4 py-3">
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium ${
-                      member.role === 'ADMIN' 
-                        ? 'bg-indigo-100 text-indigo-800' 
-                        : 'bg-gray-100 text-gray-700'
-                    }`}>
-                      {member.role === 'ADMIN' ? 'Admin' : 'User'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-center">
-                    <button
-                      onClick={() => handleRemoveUser(member.id)}
-                      className="text-gray-400 hover:text-red-600 p-1 rounded-full hover:bg-red-100 transition-colors"
-                      title="ลบผู้ใช้งาน"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </td>
-                </tr>
-              ))
-            ) : (
-              <tr>
-                <td colSpan={4} className="text-center py-10 text-gray-500">
-                  {searchTerm ? 'ไม่พบผู้ใช้งานที่ค้นหา' : 'ยังไม่มีผู้ใช้งาน'}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <style jsx global>{`
+        @keyframes fade-in { 0% { opacity: 0; transform: translateY(5px); } 100% { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fade-in 0.3s ease-out; }
+      `}</style>
     </div>
   );
 }

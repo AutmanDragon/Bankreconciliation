@@ -3,9 +3,9 @@
 import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic'; 
-
 import { LayoutDashboard, CreditCard, ArrowDownLeft, ArrowUpRight, FileText, Settings, HelpCircle, Loader2 } from 'lucide-react';
 import DashboardLayout, { UserProfile } from '../components/dashboard/DashboardLayout';
+// ลบ import FinancialPage แบบธรรมดาที่ซ้ำซ้อนออกไป (เพราะเราใช้แบบ dynamic ด้านล่างแล้ว)
 
 // 1. Import 'DocumentsTab' (แบบ Dynamic)
 const DocumentsTab = dynamic(
@@ -21,17 +21,33 @@ const DocumentsTab = dynamic(
   }
 );
 
-// --- 2. Import 'SettingsTab' (แบบธรรมดา) ---
-// (เพราะไฟล์นี้ไม่มี Library ที่พังตอน SSR)
+// 👇 เพิ่มการ Import FinancialTab ตรงนี้ครับ 👇
+const FinancialTab = dynamic(
+  () => import('../components/dashboard/financial/FinancialTab'),
+  { 
+    ssr: false,
+    loading: () => (
+      <div className="flex justify-center items-center py-20">
+        <Loader2 className="w-8 h-8 text-gray-400 animate-spin" />
+        <span className="ml-3 text-gray-500">กำลังโหลดข้อมูลการเงิน...</span>
+      </div>
+    )
+  }
+);
+// 👆 จบการเพิ่ม Import 👆
+
+// --- 2. Import 'SettingsTab' ---
 import SettingsTab from '../components/dashboard/SettingsTab';
 // ----------------------------------------
 
-// (Interface Business, HomeData, Tx, CardStat, formatMoney ... เหมือนเดิม)
+// ✅ จุดที่ 1: เพิ่มคำว่า role เข้าไปใน Interface Business ให้ระบบรู้จัก
 interface Business {
   id: string;
   name: string; 
   office: string;
+  role?: string; // 🌟 เพิ่มบรรทัดนี้ เพื่อรับค่า Role ของกิจการนั้นๆ
 }
+
 interface HomeData {
   monthIncome: number;
   monthExpense: number;
@@ -65,7 +81,7 @@ const tabIcons: { [key: string]: React.ElementType } = {
     'รายรับ': ArrowDownLeft,
     'รายจ่าย': ArrowUpRight,
     'เอกสาร': FileText,
-    'ตั้งค่า': Settings, // <-- Icon นี้ถูกใช้โดย Tab "ตั้งค่า"
+    'ตั้งค่า': Settings, 
 };
 
 // --- Component หลัก ---
@@ -84,7 +100,6 @@ export default function DashboardPage() {
 
     const businessId = searchParams.get('businessId');
 
-    // (useEffect สำหรับ Fetch ข้อมูล ... เหมือนเดิม)
     useEffect(() => {
         if (!businessId) {
             router.push('/select');
@@ -95,19 +110,16 @@ export default function DashboardPage() {
             setIsLoading(true);
             setError(null);
             try {
-                // (Promise.all ดึง 3 ส่วน ... เหมือนเดิม)
                 const [userResponse, dataResponse, businessesResponse] = await Promise.all([
                     fetch('/api/me'), 
                     fetch(`/api/dashboard?businessId=${businessId}`), 
                     fetch('/api/businesses') 
                 ]);
 
-                // (ตรวจสอบ User ... เหมือนเดิม)
                 if (!userResponse.ok) throw new Error('Failed to fetch user data');
                 const userData: UserProfile = await userResponse.json();
                 setUser(userData); 
 
-                // (ตรวจสอบ Dashboard Data ... เหมือนเดิม)
                 if (!dataResponse.ok) {
                     const errData = await dataResponse.json();
                     throw new Error(errData.message || 'Failed to fetch dashboard data');
@@ -115,20 +127,21 @@ export default function DashboardPage() {
                 const data: HomeData = await dataResponse.json();
                 setDashboardData(data);
 
-                // (ตรวจสอบ Business List ... เหมือนเดิม)
                 if (!businessesResponse.ok) {
                     const errData = await businessesResponse.json();
                     throw new Error(errData.message || 'Failed to fetch businesses');
                 }
-                const businessesDataRaw: { id: string, businessName: string, office: string }[] = await businessesResponse.json();
+                
+                // ✅ จุดที่ 2: ดึงค่า role มาจาก API แล้วเก็บใส่ State ของธุรกิจ
+                const businessesDataRaw: { id: string, businessName: string, office: string, role: string }[] = await businessesResponse.json();
                 const businessesData: Business[] = businessesDataRaw.map(b => ({
                     id: b.id,
                     name: b.businessName, 
-                    office: b.office
+                    office: b.office,
+                    role: b.role // 🌟 ดึง role จาก API มาใช้งาน
                 }));
                 setBusinesses(businessesData); 
 
-                // (ตั้งค่า Business ที่ถูกเลือก ... เหมือนเดิม)
                 const currentBusiness = businessesData.find(b => b.id === businessId);
                 if (currentBusiness) {
                     setSelectedBusiness(currentBusiness);
@@ -157,7 +170,6 @@ export default function DashboardPage() {
         fetchData();
     }, [businessId, router]); 
 
-    // (ฟังก์ชัน handle... เหมือนเดิม)
     const handleTabClick = (tabName: string) => { setActiveTab(tabName); };
     const handleSelectBusiness = (business: { id: string; name: string; }) => { 
         router.push(`/dashboard?businessId=${business.id}`);
@@ -175,26 +187,29 @@ export default function DashboardPage() {
     
     const ActiveIcon = tabIcons[activeTab] || HelpCircle;
 
-    // --- 3. อัปเดตฟังก์ชัน Render เนื้อหา ---
     const renderTabContent = () => {
         const renderHeader = (
             <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
                 <ActiveIcon className="w-6 h-6 text-teal-600 mr-3 flex-shrink-0" />
-                <h1 className="text-xl md:text-2xl font-semibold text-gray-800">
+                <h1 className="text-xl md:text-2xl font-semibold text-gray-800 flex items-center flex-wrap gap-3">
                     {activeTab} ({selectedBusiness?.name}) 
+                    {/* 🌟 (แถม) โชว์ป้ายกำกับสิทธิ์หลังชื่อร้านให้รู้ตัว */}
+                    {selectedBusiness?.role && (
+                        <span className={`text-xs px-2.5 py-1 rounded-md font-bold tracking-wide ${selectedBusiness.role === 'ADMIN' ? 'bg-indigo-100 text-indigo-700 border border-indigo-200' : 'bg-teal-100 text-teal-700 border border-teal-200'}`}>
+                            {selectedBusiness.role === 'ADMIN' ? 'ผู้ดูแลระบบ' : 'พนักงาน'}
+                        </span>
+                    )}
                 </h1>
             </div>
         );
 
         switch (activeTab) {
             case 'หน้าหลัก':
-                // (case 'หน้าหลัก' ... เหมือนเดิม)
                 if (!dashboardData) return <div className="text-center text-gray-500 py-10">ไม่พบข้อมูล Dashboard</div>;
                 const data = dashboardData;
                 return (
                     <>
                         {renderHeader}
-                        {/* (โค้ดแสดงผล การ์ด 4 ใบ + ตาราง เหมือนเดิม) */}
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
                             <CardStat title="รายรับเดือนนี้" value={formatMoney(data.monthIncome)} />
                             <CardStat title="รายจ่ายเดือนนี้" value={formatMoney(data.monthExpense)} />
@@ -243,25 +258,34 @@ export default function DashboardPage() {
                     </>
                 );
             
+            // 👇 เพิ่ม Case สำหรับ 'การเงิน' ตรงนี้ครับ (เพื่อให้แท็บกดแล้วเปลี่ยนหน้าได้) 👇
+            case 'การเงิน':
+                return (
+                    <>
+                        {renderHeader}
+                        <FinancialTab businessId={selectedBusiness?.id || ''} userRole={selectedBusiness?.role} />
+                    </>
+                );
+
             case 'เอกสาร':
                 return (
                     <>
                         {renderHeader}
-                        <DocumentsTab businessId={selectedBusiness?.id || ''} />
+                        {/* 👇 เติม userRole เข้าไปให้หน้าเอกสาร เพื่อให้ปุ่ม 'ลบ' แสดงเฉพาะ Admin */}
+                        <DocumentsTab businessId={selectedBusiness?.id || ''} userRole={selectedBusiness?.role} />
                     </>
                 );
             
-            // --- 4. เพิ่ม Case สำหรับ "ตั้งค่า" ---
             case 'ตั้งค่า':
                 return (
                     <>
                         {renderHeader}
-                        <SettingsTab /> {/* <-- เรียกใช้คอมโพเนนต์ใหม่ */}
+                        {/* ✅ จุดที่ 3: ตรงนี้สำคัญที่สุด! ส่ง userRole เป็น selectedBusiness?.role ของร้านนี้ ไม่ใช่ user?.role */}
+                        <SettingsTab businessId={selectedBusiness?.id || ''} userRole={selectedBusiness?.role} />
                     </>
                 );
-            // ------------------------------------
 
-             default: // (สำหรับ Tab อื่นๆ ที่ยังไม่มีเนื้อหา)
+             default:
                  return ( 
                      <>
                           {renderHeader}
@@ -270,9 +294,7 @@ export default function DashboardPage() {
                  );
         }
     };
-    // -----------------------------------
 
-    // (ส่วน Loading เหมือนเดิม)
     if (isLoading || !user || !selectedBusiness) {
         return (
             <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -280,7 +302,6 @@ export default function DashboardPage() {
             </div>
         );
     }
-    // -----------------------------------------------------------
 
     return (
         <DashboardLayout
@@ -298,4 +319,3 @@ export default function DashboardPage() {
         </DashboardLayout>
     );
 }
-

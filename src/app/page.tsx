@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react'; // เป็นไลบรารีไอคอนที่สวยงาม แนะนำให้ติดตั้งครับ
 
+
 export default function HomePage() {
   return (
     // เปลี่ยน layout หลักเป็น flex-col

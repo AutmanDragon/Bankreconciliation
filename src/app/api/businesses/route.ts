@@ -4,8 +4,7 @@ import { cookies } from 'next/headers';
 import { jwtVerify } from 'jose'; 
 
 
-const prisma = new PrismaClient();
-// --- 1. คัดลอกฟังก์ชัน getKey และค่าคงที่มา ---
+const prisma = new PrismaClient(); // <-- เพิ่มบรรทัดนี้เพื่อสร้าง Instance ของ Prisma
 const JWT_SECRET_STRING = process.env.JWT_SECRET;
 const COOKIE_NAME = 'authToken';
 
@@ -16,13 +15,11 @@ async function getKey() {
   return new TextEncoder().encode(JWT_SECRET_STRING);
 }
 
-// --- 2. อัปเดต Interface ให้รู้จัก role ---
 interface JwtPayload {
     userId: string;
-    role: string; // <-- เพิ่มบรรทัดนี้
+    role: string;
     [key: string]: unknown;
 }
-// ------------------------------------
 
 export async function GET() { 
   try {
@@ -38,8 +35,7 @@ export async function GET() {
       const secretKey = await getKey();
       const verified = await jwtVerify<JwtPayload>(token, secretKey);
       payload = verified.payload;
-      // --- 3. อัปเดตการตรวจสอบ Payload ---
-      if (!payload.userId || !payload.role) { // <-- เช็ค role ด้วย
+      if (!payload.userId || !payload.role) {
          throw new Error('Invalid token payload');
       }
     } catch (err) {
@@ -48,26 +44,48 @@ export async function GET() {
     }
     
     const userId = payload.userId;
-    // (เรายังไม่ได้ใช้ role ในนี้ แต่ดึงมาไว้ก่อน)
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const userRole = payload.role; 
 
+    // 👇 1. ค้นหากิจการที่ "เป็นเจ้าของ" หรือ "ถูกเชิญเป็นพนักงาน"
     const businesses = await prisma.business.findMany({
       where: {
-        ownerId: userId, 
+        OR: [
+            { ownerId: userId },
+            { members: { some: { userId: userId, status: 'Active' } } }
+        ]
       },
-      select: { 
-        id: true,
-        businessName: true,
-        office: true,
-      }
+      // 👇 2. ดึงข้อมูลพนักงานมาด้วย เพื่อเอามาคำนวณสิทธิ์
+      include: {
+          members: true 
+      },
+      orderBy: { createdAt: 'desc' }
     });
 
-    return NextResponse.json(businesses, { status: 200 });
+    // 👇 3. จัดรูปแบบข้อมูลที่จะส่งกลับไป และคำนวณ Role
+    const result = businesses.map(biz => {
+        const isOwner = biz.ownerId === userId;
+        const memberData = biz.members.find(m => m.userId === userId);
+        
+        // ถ้าเป็นเจ้าของ ให้เป็น ADMIN เสมอ, ถ้าไม่ใช่ ให้ดึง Role จากตารางพนักงาน
+        const myRoleInThisBusiness = isOwner ? 'ADMIN' : (memberData?.role || 'USER');
+
+        return {
+            id: biz.id,
+            businessName: biz.businessName,
+            businessType: biz.businessType,
+            office: biz.office,
+            branchCode: biz.branchCode,
+            taxId: biz.taxId,
+            address: biz.address,
+            contact: biz.contact,
+            logo: biz.logo,
+            role: myRoleInThisBusiness // 🌟 นี่คือหัวใจสำคัญ! ส่งสิทธิ์ของร้านนี้ไปให้หน้าเว็บ
+        };
+    });
+
+    return NextResponse.json(result, { status: 200 });
 
   } catch (error) {
     console.error('Get Businesses Error:', error);
     return NextResponse.json({ message: 'Internal Server Error fetching businesses' }, { status: 500 });
   }
 }
-
