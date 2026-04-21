@@ -36,6 +36,25 @@ const FinancialTab = dynamic(
 );
 // 👆 จบการเพิ่ม Import 👆
 
+// 👇 Income Tab (wrapper component)
+const IncomeTab = dynamic(
+  () => import('../components/dashboard/incom/IncomeTab'),
+  { ssr: false, loading: () => <div className="flex justify-center items-center py-20"><Loader2 className="w-8 h-8 text-gray-400 animate-spin" /><span className="ml-3 text-gray-500">กำลังโหลดข้อมูลรายรับ...</span></div> }
+);
+// 👆 จบ Income Tab 👆
+
+// 👇 Expense Tab (wrapper component)
+const ExpenseTab = dynamic(
+  () => import('../components/dashboard/expenses/ExpenseTab'),
+  { ssr: false, loading: () => <div className="flex justify-center items-center py-20"><Loader2 className="w-8 h-8 text-gray-400 animate-spin" /><span className="ml-3 text-gray-500">กำลังโหลดข้อมูลรายจ่าย...</span></div> }
+);
+// 👆 จบ Expense Tab 👆
+
+const HomeTab = dynamic(
+    () => import('../components/dashboard/home/DashboardPage'),
+    { ssr: false, loading: () => <div className="flex justify-center items-center py-20"><Loader2 className="w-8 h-8 text-gray-400 animate-spin" /><span className="ml-3 text-gray-500">กำลังโหลดหน้าหลัก...</span></div> }
+);
+
 // --- 2. Import 'SettingsTab' ---
 import SettingsTab from '../components/dashboard/SettingsTab';
 // ----------------------------------------
@@ -48,31 +67,6 @@ interface Business {
   role?: string; // 🌟 เพิ่มบรรทัดนี้ เพื่อรับค่า Role ของกิจการนั้นๆ
 }
 
-interface HomeData {
-  monthIncome: number;
-  monthExpense: number;
-  pendingDocs: number;
-  latestTx: Tx[];
-}
-type Tx = {
-  id: number;
-  date: string;
-  type: 'INCOME' | 'EXPENSE';
-  amount: number;
-  note?: string;
-};
-function CardStat({ title, value }: { title: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-gray-200 p-4 shadow-sm bg-white hover:shadow-md transition-shadow duration-200">
-      <div className="text-sm text-gray-500 mb-1">{title}</div>
-      <div className="text-2xl font-semibold text-gray-800">{value}</div>
-    </div>
-  );
-}
-function formatMoney(n: number) {
-  const v = Number(n || 0);
-  return v.toLocaleString('th-TH', { style: 'currency', currency: 'THB', minimumFractionDigits: 0, maximumFractionDigits: 0 });
-}
 // ------------------------------------
 
 const tabIcons: { [key: string]: React.ElementType } = {
@@ -94,9 +88,7 @@ export default function DashboardPage() {
     const [user, setUser] = useState<UserProfile | null>(null);
     const [businesses, setBusinesses] = useState<Business[]>([]); 
     const [selectedBusiness, setSelectedBusiness] = useState<Business | null>(null); 
-    const [dashboardData, setDashboardData] = useState<HomeData | null>(null);
     const [isLoading, setIsLoading] = useState(true); 
-    const [error, setError] = useState<string | null>(null);
 
     const businessId = searchParams.get('businessId');
 
@@ -108,24 +100,15 @@ export default function DashboardPage() {
 
         const fetchData = async () => {
             setIsLoading(true);
-            setError(null);
             try {
-                const [userResponse, dataResponse, businessesResponse] = await Promise.all([
+                const [userResponse, businessesResponse] = await Promise.all([
                     fetch('/api/me'), 
-                    fetch(`/api/dashboard?businessId=${businessId}`), 
                     fetch('/api/businesses') 
                 ]);
 
                 if (!userResponse.ok) throw new Error('Failed to fetch user data');
                 const userData: UserProfile = await userResponse.json();
                 setUser(userData); 
-
-                if (!dataResponse.ok) {
-                    const errData = await dataResponse.json();
-                    throw new Error(errData.message || 'Failed to fetch dashboard data');
-                }
-                const data: HomeData = await dataResponse.json();
-                setDashboardData(data);
 
                 if (!businessesResponse.ok) {
                     const errData = await businessesResponse.json();
@@ -161,7 +144,6 @@ export default function DashboardPage() {
                         return;
                     }
                 }
-                setError(message);
                 console.error(err);
             } finally {
                 setIsLoading(false); 
@@ -190,7 +172,7 @@ export default function DashboardPage() {
     const renderTabContent = () => {
         const renderHeader = (
             <div className="flex items-center mb-6 border-b border-gray-200 pb-4">
-                <ActiveIcon className="w-6 h-6 text-teal-600 mr-3 flex-shrink-0" />
+                <ActiveIcon className="w-6 h-6 text-teal-600 mr-3 shrink-0" />
                 <h1 className="text-xl md:text-2xl font-semibold text-gray-800 flex items-center flex-wrap gap-3">
                     {activeTab} ({selectedBusiness?.name}) 
                     {/* 🌟 (แถม) โชว์ป้ายกำกับสิทธิ์หลังชื่อร้านให้รู้ตัว */}
@@ -205,56 +187,13 @@ export default function DashboardPage() {
 
         switch (activeTab) {
             case 'หน้าหลัก':
-                if (!dashboardData) return <div className="text-center text-gray-500 py-10">ไม่พบข้อมูล Dashboard</div>;
-                const data = dashboardData;
                 return (
                     <>
                         {renderHeader}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-                            <CardStat title="รายรับเดือนนี้" value={formatMoney(data.monthIncome)} />
-                            <CardStat title="รายจ่ายเดือนนี้" value={formatMoney(data.monthExpense)} />
-                            <CardStat title="เอกสารค้างกระทบยอด" value={String(data.pendingDocs)} />
-                            <CardStat
-                                title="คงเหลือ (ประมาณการ)"
-                                value={formatMoney(data.monthIncome - data.monthExpense)}
-                            />
-                        </div>
-                        <div>
-                            <div className="text-lg font-medium text-gray-700 mb-4">รายการล่าสุด</div>
-                            <div className="overflow-hidden rounded-lg border border-gray-200 bg-white">
-                                <table className="w-full text-sm">
-                                    <thead className="bg-gray-50">
-                                        <tr className="text-left text-gray-600">
-                                            <th className="px-4 py-3 font-medium">วันที่</th>
-                                            <th className="px-4 py-3 font-medium">ประเภท</th>
-                                            <th className="px-4 py-3 font-medium text-right">จำนวนเงิน</th>
-                                            <th className="px-4 py-3 font-medium">หมายเหตุ</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-gray-100">
-                                        {data.latestTx.map((t) => (
-                                            <tr key={t.id} className="hover:bg-gray-50 transition-colors duration-150">
-                                                <td className="px-4 py-3 text-gray-700">
-                                                    {new Date(t.date).toLocaleDateString('th-TH', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                                </td>
-                                                <td className="px-4 py-3">
-                                                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${t.type === 'INCOME' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
-                                                        {t.type === 'INCOME' ? 'รายรับ' : 'รายจ่าย'}
-                                                    </span>
-                                                </td>
-                                                <td className={`px-4 py-3 text-right font-medium ${t.type === 'INCOME' ? 'text-green-600' : 'text-red-600'}`}>
-                                                     {t.type === 'INCOME' ? '+' : '-'}{formatMoney(t.amount)}
-                                                </td>
-                                                <td className="px-4 py-3 text-gray-500">{t.note ?? '-'}</td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                                {data.latestTx.length === 0 && (
-                                    <div className="text-center py-10 text-gray-500">ยังไม่มีรายการ</div>
-                                )}
-                            </div>
-                        </div>
+                        <HomeTab
+                            businessName={selectedBusiness?.name || 'ธุรกิจของคุณ'}
+                            businessId={selectedBusiness?.id || ''}
+                        />
                     </>
                 );
             
@@ -264,6 +203,22 @@ export default function DashboardPage() {
                     <>
                         {renderHeader}
                         <FinancialTab businessId={selectedBusiness?.id || ''} userRole={selectedBusiness?.role} />
+                    </>
+                );
+
+            case 'รายรับ':
+                return (
+                    <>
+                        {renderHeader}
+                        <IncomeTab businessId={selectedBusiness?.id || ''} />
+                    </>
+                );
+
+            case 'รายจ่าย':
+                return (
+                    <>
+                        {renderHeader}
+                        <ExpenseTab businessId={selectedBusiness?.id || ''} />
                     </>
                 );
 
@@ -289,7 +244,7 @@ export default function DashboardPage() {
                  return ( 
                      <>
                           {renderHeader}
-                          <p>เนื้อหาสำหรับส่วน "{activeTab}" จะแสดงที่นี่...</p>
+                          <p>เนื้อหาสำหรับส่วน {activeTab} จะแสดงที่นี่...</p>
                      </>
                  );
         }

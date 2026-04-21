@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Search, Upload, ScanText, FileText, Trash2, Loader2, AlertCircle } from 'lucide-react';
+import { Upload, ScanText, FileText, Trash2, Loader2, AlertCircle, CheckCircle, PenLine } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { ocrAny } from '../../lib/ocr'; 
 import Swal from 'sweetalert2'; // <--- 1. เพิ่ม Import SweetAlert2
@@ -49,7 +49,7 @@ function ModalBase({ title, onClose, children, footer }: { title: string; onClos
 
   return (
     <Portal>
-      <div className="fixed inset-0 z-[10000] animate-fade-in-fast">
+      <div className="fixed inset-0 z-10000 animate-fade-in-fast">
         <div className="absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
         <div className="absolute inset-0 grid place-items-center p-4">
           <div ref={cardRef} className="w-full max-w-2xl rounded-2xl bg-white shadow-xl ring-1 ring-black/5">
@@ -84,7 +84,7 @@ function OcrModal({ open, onClose, onConfirm, progressMsg, isWorking }: { open: 
 
   return (
     <Portal>
-      <div className="fixed inset-0 z-[10000] animate-fade-in-fast">
+      <div className="fixed inset-0 z-10000 animate-fade-in-fast">
         <div className="absolute inset-0 bg-black/30 backdrop-blur-[1px]" />
         <div className="absolute inset-0 grid place-items-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-white shadow-xl ring-1 ring-black/5 p-6">
@@ -134,6 +134,242 @@ function OcrModal({ open, onClose, onConfirm, progressMsg, isWorking }: { open: 
       </div>
     </Portal>
   );
+}
+
+// --- OcrReviewModal ---
+interface OcrReviewData {
+  rawText: string;
+  docType: OcrType;
+  fileName: string;
+}
+
+function OcrReviewModal({
+  data,
+  onClose,
+  onSave,
+}: {
+  data: OcrReviewData | null;
+  onClose: () => void;
+  onSave: (rows: ReviewRow[]) => void;
+}) {
+  const [rows, setRows] = useState<ReviewRow[]>([]);
+
+  useEffect(() => {
+    if (!data) { setRows([]); return; }
+    // Auto-parse ข้อความ OCR เพื่อ Pre-fill form (returns ReviewRow[])
+    setRows(autoParseOcrText(data.rawText));
+  }, [data]);
+
+  if (!data) return null;
+
+  const updateRow = (idx: number, field: keyof ReviewRow, value: string) => {
+    setRows(prev => prev.map((r, i) => i === idx ? { ...r, [field]: value } : r));
+  };
+
+  const addRow = () => setRows(prev => [...prev, { date: '', amount: '', type: 'IN', description: '' }]);
+  const removeRow = (idx: number) => setRows(prev => prev.filter((_, i) => i !== idx));
+
+  return (
+    <Portal>
+      <div className="fixed inset-0 z-10000 animate-fade-in-fast">
+        <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" />
+        <div className="absolute inset-0 grid place-items-center p-4 overflow-y-auto">
+          <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl ring-1 ring-black/5 my-4">
+            {/* Header */}
+            <div className="px-6 pt-6 pb-4 border-b border-gray-100">
+              <div className="flex items-center gap-3 mb-1">
+                <div className="p-2 bg-teal-100 rounded-lg"><PenLine className="w-5 h-5 text-teal-600" /></div>
+                <h2 className="text-xl font-bold text-gray-800">ตรวจสอบผล OCR</h2>
+              </div>
+              <p className="text-sm text-gray-500 ml-11">ตรวจสอบความถูกต้องก่อนบันทึก — แก้ไขได้ทุกช่อง</p>
+            </div>
+
+            {/* Raw OCR Text */}
+            <div className="px-6 pt-4">
+              <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">ข้อความที่ OCR อ่านได้ (ข้อมูลดิบ)</p>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 max-h-32 overflow-y-auto">
+                <pre className="text-xs text-slate-600 whitespace-pre-wrap font-mono leading-relaxed">{data.rawText || '(ไม่มีข้อความ)'}</pre>
+              </div>
+            </div>
+
+            {/* Review Table */}
+            <div className="px-6 pt-5">
+              <div className="flex items-center justify-between mb-3">
+                <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">รายการที่จะบันทึก</p>
+                <button
+                  onClick={addRow}
+                  className="text-xs font-bold text-teal-600 hover:text-teal-700 flex items-center gap-1 px-3 py-1.5 bg-teal-50 rounded-lg hover:bg-teal-100 transition-colors"
+                >
+                  + เพิ่มแถว
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                {rows.map((row, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-2 items-start p-3 bg-gray-50 rounded-xl border border-gray-100">
+                    {/* วันที่ */}
+                    <div className="col-span-3">
+                      <label className="text-[10px] font-bold text-gray-500 uppercase mb-1 block">📅 วันที่</label>
+                      <input
+                        type="date"
+                        value={row.date}
+                        onChange={e => updateRow(idx, 'date', e.target.value)}
+                        className="w-full text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                      />
+                    </div>
+                    {/* ยอดเงิน */}
+                    <div className="col-span-2">
+                      <label className="text-[10px] font-bold text-gray-500 uppercase mb-1 block">💰 ยอดเงิน (บาท)</label>
+                      <input
+                        type="number"
+                        value={row.amount}
+                        onChange={e => updateRow(idx, 'amount', e.target.value)}
+                        placeholder="0.00"
+                        className="w-full text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                      />
+                    </div>
+                    {/* ประเภท */}
+                    <div className="col-span-2">
+                      <label className="text-[10px] font-bold text-gray-500 uppercase mb-1 block">🏷️ ประเภท</label>
+                      <select
+                        value={row.type}
+                        onChange={e => updateRow(idx, 'type', e.target.value)}
+                        className="w-full text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                      >
+                        <option value="IN">IN (รับเข้า)</option>
+                        <option value="OUT">OUT (จ่ายออก)</option>
+                      </select>
+                    </div>
+                    {/* รายละเอียด */}
+                    <div className="col-span-4">
+                      <label className="text-[10px] font-bold text-gray-500 uppercase mb-1 block">📝 รายละเอียด/ชื่อผู้โอน</label>
+                      <input
+                        type="text"
+                        value={row.description}
+                        onChange={e => updateRow(idx, 'description', e.target.value)}
+                        placeholder="เช่น โอนจากบัญชี KBank"
+                        className="w-full text-sm border border-gray-200 rounded-lg px-2 py-1.5 focus:outline-none focus:ring-2 focus:ring-teal-500 bg-white"
+                      />
+                    </div>
+                    {/* ลบ */}
+                    <div className="col-span-1 flex items-end pb-1">
+                      <button
+                        onClick={() => removeRow(idx)}
+                        className="w-full p-1.5 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4 mx-auto" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+                {rows.length === 0 && (
+                  <div className="text-center py-6 text-gray-400 text-sm">
+                    OCR ไม่พบตัวเลขในรูปภาพ — กด &quot;+ เพิ่มแถว&quot; เพื่อกรอกข้อมูลด้วยตนเอง
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="px-6 pb-6 pt-5 flex justify-between items-center">
+              <button
+                onClick={onClose}
+                className="px-5 py-2.5 rounded-xl bg-gray-100 text-sm font-bold text-gray-600 hover:bg-gray-200 transition-colors"
+              >
+                ยกเลิก
+              </button>
+              <button
+                onClick={() => onSave(rows)}
+                disabled={rows.length === 0}
+                className="px-6 py-2.5 rounded-xl bg-teal-600 text-white text-sm font-bold hover:bg-teal-700 transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-teal-200"
+              >
+                <CheckCircle className="w-4 h-4" />
+                บันทึกและดาวน์โหลด Excel
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Portal>
+  );
+}
+
+// Type สำหรับ Row ในหน้า Review
+interface ReviewRow {
+  date: string;
+  amount: string;
+  type: string;
+  description: string;
+}
+
+// Auto-parse ข้อความ OCR ให้ Pre-fill form อัตโนมัติ (ปรับปรุงแล้ว)
+function autoParseOcrText(text: string): ReviewRow[] {
+  if (!text.trim()) return [{ date: '', amount: '', type: 'IN', description: '' }];
+
+  // --- 1. หาวันที่ ---
+  let date = '';
+  const yyyyMatch = text.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  const ddmmMatch = text.match(/(\d{1,2})[/\.](\d{1,2})[/\.](\d{2,4})/);
+  if (yyyyMatch) {
+    let y = parseInt(yyyyMatch[1]);
+    const mo = parseInt(yyyyMatch[2]);
+    const d = parseInt(yyyyMatch[3]);
+    if (y > 2500) y -= 543;
+    date = `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  } else if (ddmmMatch) {
+    const d = parseInt(ddmmMatch[1]);
+    const mo = parseInt(ddmmMatch[2]);
+    let y = parseInt(ddmmMatch[3]);
+    if (y < 100) y += 2000;
+    if (y > 2500) y -= 543;
+    date = `${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+  }
+
+  // --- 2. หาประเภทรายการ ---
+  const isOut = /โอนออก|ถอนเงิน|จ่าย|ชำระ|debit|withdrawal/i.test(text);
+  const type = isOut ? 'OUT' : 'IN';
+
+  // --- 3. หายอดเงินทั้งหมด ---
+  const foundAmounts: number[] = [];
+  // Pattern 1: ฿ หรือ THB นำหน้า
+  const p1 = /(?:฿|THB)\s*([\d,]+\.?\d*)/gi;
+  let m1: RegExpExecArray | null;
+  while ((m1 = p1.exec(text)) !== null) {
+    const v = parseFloat(m1[1].replace(/,/g,''));
+    if (!isNaN(v) && v > 0) foundAmounts.push(v);
+  }
+  // Pattern 2: ตัวเลขทศนิยม 2 ตำแหน่ง (1,500.00)
+  if (foundAmounts.length === 0) {
+    const p2 = /([\d,]+\.\d{2})/g;
+    let m2: RegExpExecArray | null;
+    while ((m2 = p2.exec(text)) !== null) {
+      const v = parseFloat(m2[1].replace(/,/g,''));
+      if (!isNaN(v) && v > 0 && v < 100_000_000) foundAmounts.push(v);
+    }
+  }
+  // Pattern 3: ตัวเลขตามด้วย บาท
+  if (foundAmounts.length === 0) {
+    const p3 = /([\d,]{2,})\s*บาท/g;
+    let m3: RegExpExecArray | null;
+    while ((m3 = p3.exec(text)) !== null) {
+      const v = parseFloat(m3[1].replace(/,/g,''));
+      if (!isNaN(v) && v > 0) foundAmounts.push(v);
+    }
+  }
+  const uniqueAmounts = [...new Set(foundAmounts)];
+
+  // --- 4. รายละเอียด ---
+  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 3 && !/^[\d/\-\.]+$/.test(l));
+  const description = lines.slice(0, 2).join(' ').substring(0, 80) || 'โอนเงิน';
+
+  // --- 5. สร้าง rows ---
+  if (uniqueAmounts.length === 0) return [{ date, amount: '', type, description }];
+  return uniqueAmounts.slice(0, 5).map((amt, i) => ({
+    date,
+    amount: amt.toString(),
+    type,
+    description: i === 0 ? description : `${description} (รายการ ${i + 1})`,
+  }));
 }
 
 // --- ImportModal ---
@@ -260,7 +496,8 @@ export default function DocumentsTab({ businessId, userRole }: { businessId: str
   const [active, setActive] = useState<FilterTab>('ทั้งหมด');
   const [openImport, setOpenImport] = useState(false);
   const [openOcr, setOpenOcr] = useState(false);
-  
+  const [ocrReviewData, setOcrReviewData] = useState<OcrReviewData | null>(null);
+
   const [downloading, setDownloading] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
 
@@ -394,34 +631,47 @@ export default function DocumentsTab({ businessId, userRole }: { businessId: str
 
   async function handleOcrConfirm({ file, docType }: { file: File; docType: OcrType }) {
     setIsWorking(true);
-    setProgress("กำลังอ่านข้อความ (OCR) กรุณารอสักครู่...");
+    setProgress('กำลังอ่านข้อความ (OCR) กรุณารอสักครู่...');
 
     try {
-      const { text } = await ocrAny(file, (msg) => setProgress(msg)); 
-      setProgress("กำลังสร้างไฟล์ Excel ...");
-
-      const wsData = [["ประเภทเอกสาร", docType], ["ข้อความ OCR จากไฟล์"], [text]];
-      const ws = XLSX.utils.aoa_to_sheet(wsData);
-      const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, "OCR_Result");
-
-      const filename = `OCR_${docType}_${file.name.replace(/.[^.]+$/, "")}.xlsx`; 
-      XLSX.writeFile(wb, filename);
-
-      setProgress("ดาวน์โหลดไฟล์ Excel สำเร็จ ✅");
-      setTimeout(() => {
-        setOpenOcr(false);
-        setIsWorking(false);
-        setProgress("");
-        // เด้งแจ้งเตือนเมื่อ OCR เสร็จ
-        Swal.fire({ title: 'สกัดข้อความสำเร็จ!', text: 'ไฟล์ Excel ถูกดาวน์โหลดลงเครื่องของคุณแล้ว', icon: 'success', timer: 2000, showConfirmButton: false });
-      }, 1000);
+      const { text } = await ocrAny(file, (msg) => setProgress(msg));
+      // ปิด OCR Modal แล้วเปิด Review Modal แทน
+      setOpenOcr(false);
+      setIsWorking(false);
+      setProgress('');
+      setOcrReviewData({ rawText: text, docType, fileName: file.name });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      Swal.fire("ข้อผิดพลาดระบบ OCR", msg, "error");
+      Swal.fire('ข้อผิดพลาดระบบ OCR', msg, 'error');
       setIsWorking(false);
-      setProgress("");
+      setProgress('');
     }
+  }
+
+  function handleOcrReviewSave(rows: ReviewRow[]) {
+    if (!ocrReviewData || rows.length === 0) return;
+    const { docType, fileName } = ocrReviewData;
+
+    // สร้าง Excel แบบมีคอลัมน์ถูกต้อง
+    const header = ['Date', 'Amount', 'Type', 'Description'];
+    const dataRows = rows.map(r => [r.date, parseFloat(r.amount) || 0, r.type, r.description]);
+    const wsData = [header, ...dataRows];
+
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'OCR_Result');
+
+    const baseName = fileName.replace(/\.[^.]+$/, '');
+    XLSX.writeFile(wb, `OCR_${docType}_${baseName}.xlsx`);
+
+    setOcrReviewData(null);
+    Swal.fire({
+      title: 'บันทึกสำเร็จ!',
+      text: `ดาวน์โหลดไฟล์ OCR_${docType}_${baseName}.xlsx แล้ว`,
+      icon: 'success',
+      timer: 2000,
+      showConfirmButton: false,
+    });
   }
 
   return (
@@ -494,17 +744,19 @@ export default function DocumentsTab({ businessId, userRole }: { businessId: str
                   <td className="px-6 py-4 hidden lg:table-cell text-gray-600">{doc.owner.username}</td>
                   <td className="px-6 py-4"><StatusBadge status={doc.status} /></td>
                   <td className="px-6 py-4 text-right">
-                    {/* 6. ซ่อนปุ่มลบ ถ้าไม่ใช่ Admin */}
-                    {isAdmin && (
-                        <button 
-                            onClick={() => handleDelete(doc.id, doc.fileName)}
-                            disabled={deleting === doc.id}
-                            className="p-2 text-gray-400 bg-gray-50 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors border border-transparent hover:border-red-100"
-                            title="ลบเอกสาร"
-                        >
-                            {deleting === doc.id ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <Trash2 className="w-4 h-4" />}
-                        </button>
-                    )}
+                    <div className="flex items-center justify-end gap-2">
+                      {/* 6. ซ่อนปุ่มลบ ถ้าไม่ใช่ Admin */}
+                      {isAdmin && (
+                          <button 
+                              onClick={() => handleDelete(doc.id, doc.fileName)}
+                              disabled={deleting === doc.id}
+                              className="p-2 text-gray-400 bg-gray-50 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors border border-transparent hover:border-red-100"
+                              title="ลบเอกสาร"
+                          >
+                              {deleting === doc.id ? <Loader2 className="w-4 h-4 animate-spin text-red-500" /> : <Trash2 className="w-4 h-4" />}
+                          </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))
@@ -514,7 +766,8 @@ export default function DocumentsTab({ businessId, userRole }: { businessId: str
       </div>
 
       <ImportModal open={openImport} onClose={() => setOpenImport(false)} businessId={businessId} onUploadSuccess={fetchDocuments} />
-      <OcrModal open={openOcr} onClose={() => { setOpenOcr(false); setIsWorking(false); setProgress(""); }} onConfirm={handleOcrConfirm} progressMsg={progress} isWorking={isWorking} />
+      <OcrModal open={openOcr} onClose={() => { setOpenOcr(false); setIsWorking(false); setProgress(''); }} onConfirm={handleOcrConfirm} progressMsg={progress} isWorking={isWorking} />
+      <OcrReviewModal data={ocrReviewData} onClose={() => setOcrReviewData(null)} onSave={handleOcrReviewSave} />
     </div>
   );
 }

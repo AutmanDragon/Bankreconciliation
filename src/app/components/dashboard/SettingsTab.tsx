@@ -1,42 +1,49 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { 
   Building2, 
   Users, 
   BookOpen,
-  FileCog,
+  History,
   ChevronRight 
 } from 'lucide-react';
 
 import BusinessSettings from './settings/BusinessSettings';
 import UserSettings from './settings/UserSettings';
-import DocumentSettings from './settings/DocumentSettings';
 import AccountingPolicySettings from './settings/AccountingPolicySettings';
+import AuditLogSettings from './settings/AuditLogSettings';
 
 const subTabs = [
   { id: 'business', label: 'ตั้งค่ากิจการ', icon: Building2 },
   { id: 'users', label: 'ผู้ใช้งาน', icon: Users },
   { id: 'accounting', label: 'นโยบายบัญชี', icon: BookOpen }, 
-  { id: 'documents', label: 'ตั้งค่าเอกสาร', icon: FileCog }, 
+  { id: 'auditlog', label: 'ประวัติการใช้งาน', icon: History },
 ];
 
 export default function SettingsTab({ businessId, userRole }: { businessId: string; userRole?: string }) {
   const [activeSubTab, setActiveSubTab] = useState('business');
+  const isAdmin = userRole?.toUpperCase() === 'ADMIN';
 
-  // กรองเมนู "ผู้ใช้งาน" ออกถ้าสิทธิ์ไม่ใช่ ADMIN
+  // กรองเมนูที่เฉพาะ ADMIN
   const visibleTabs = subTabs.filter(tab => {
-    if (tab.id === 'users' && userRole?.toUpperCase() !== 'ADMIN') return false;
+    if ((tab.id === 'users' || tab.id === 'auditlog') && !isAdmin) return false;
     return true;
   });
+
+  useEffect(() => {
+    if (!visibleTabs.some((tab) => tab.id === activeSubTab)) {
+      setActiveSubTab('business');
+    }
+  }, [activeSubTab, visibleTabs]);
 
   const renderContent = () => {
     switch (activeSubTab) {
       case 'business': return <BusinessSettings businessId={businessId} userRole={userRole} />;
-      case 'users': return <UserSettings businessId={businessId} />;
+      case 'users': return isAdmin ? <UserSettings businessId={businessId} /> : null;
       // 👇 เติม businessId และ userRole ส่งไปให้ลูกทั้ง 2 หน้า
       case 'accounting': return <AccountingPolicySettings businessId={businessId} userRole={userRole} />;
-      case 'documents': return <DocumentSettings businessId={businessId} userRole={userRole} />;
+      case 'auditlog': return isAdmin ? <AuditLogSettings businessId={businessId} /> : null;
       default: return null;
     }
   };

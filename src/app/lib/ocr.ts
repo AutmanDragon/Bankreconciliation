@@ -30,9 +30,8 @@ const createWorkerAny = createWorker as unknown as (
   config?: Record<string, unknown>
 ) => Promise<MinimalTesseractWorker>; 
 
-// --- 3. แก้ไขฟังก์ชัน makeWorker ---
+// --- 3. makeWorker ---
 async function makeWorker(): Promise<MinimalTesseractWorker> {
-  // (คำสั่ง createWorkerAny นี้ถูกต้องแล้วสำหรับ v5 มันโหลดภาษาและ path ให้เลย)
   const worker = await createWorkerAny(
     'tha+eng',
     undefined,
@@ -44,20 +43,64 @@ async function makeWorker(): Promise<MinimalTesseractWorker> {
       gzip: false,
     }
   );
-  
-  // --- 4. ลบบรรทัดที่ Error ทิ้ง ---
-  // (v5 ไม่จำเป็นต้องใช้คำสั่งเหล่านี้)
-  // await worker.load(); 
-  // await worker.loadLanguage('tha');
-  // await worker.loadLanguage('eng');
-  // await worker.initialize('tha+eng');
-  // -----------------------------
-
-  return worker; // (v5 คืนค่า worker ที่ "พร้อมใช้งาน" ได้เลย)
+  return worker;
 }
-// ---------------------------------
 
-// --- 5. Main OCR Function (อัปเดต) ---
+// ---------------------------------------------------------------------------
+// NEW: Image Preprocessing Pipeline
+// เพิ่มความแม่นยำ Tesseract โดยการประมวลผลภาพก่อนส่งให้อ่าน
+// ---------------------------------------------------------------------------
+async function preprocessImage(sourceCanvas: HTMLCanvasElement): Promise<Uint8Array> {
+  const srcW = sourceCanvas.width;
+  const srcH = sourceCanvas.height;
+
+  // 1. UPSCALE — ขยายภาพเล็กให้ใหญ่ขึ้น (Tesseract อ่านตัวอักษรเล็กได้ดีขึ้น)
+  const TARGET_WIDTH = 2400;
+  const scale = srcW < TARGET_WIDTH ? TARGET_WIDTH / srcW : 1;
+  const newW = Math.round(srcW * scale);
+  const newH = Math.round(srcH * scale);
+
+  const processCanvas = document.createElement('canvas');
+  processCanvas.width = newW;
+  processCanvas.height = newH;
+  const ctx = processCanvas.getContext('2d')!;
+
+  // วาดภาพต้นฉบับลง Canvas ใหม่ (ขยายขนาด)
+  ctx.drawImage(sourceCanvas, 0, 0, newW, newH);
+
+  // 2. GRAYSCALE + CONTRAST — แปลงเป็นขาวดำ และเพิ่ม Contrast
+  const imageData = ctx.getImageData(0, 0, newW, newH);
+  const data = imageData.data;
+
+  const CONTRAST_FACTOR = 1.5; // ยิ่งมากยิ่งเพิ่ม Contrast (1.0 = ปกติ, 2.0 = สูงมาก)
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+
+    // Grayscale: ใช้สูตร Luminance ที่เหมาะกับตาคนมองเห็น
+    const gray = 0.299 * r + 0.587 * g + 0.114 * b;
+
+    // Contrast Boost: ดึงค่าโดยรอบ 128 ออกแล้วคูณ Factor
+    const contrasted = Math.min(255, Math.max(0, (gray - 128) * CONTRAST_FACTOR + 128));
+
+    data[i] = contrasted;
+    data[i + 1] = contrasted;
+    data[i + 2] = contrasted;
+    // Alpha (data[i+3]) ไม่เปลี่ยน
+  }
+
+  ctx.putImageData(imageData, 0, 0);
+
+  // แปลง Canvas เป็น Uint8Array เพื่อส่งให้ Tesseract
+  const blob: Blob = await new Promise(res => processCanvas.toBlob(b => res(b as Blob), 'image/png'));
+  processCanvas.width = 0;
+  processCanvas.height = 0;
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+// --- Main OCR Function ---
 export async function ocrAny(file: File, onProgress?: ProgressFn) {
   if (file.type.startsWith('image/')) {
     return { text: await ocrImage(file, onProgress) };
@@ -67,7 +110,6 @@ export async function ocrAny(file: File, onProgress?: ProgressFn) {
     await loadPdfJs();
     
     const pdfjsLib = (window as unknown as Window & { pdfjsLib: PdfjsLib }).pdfjsLib;
-    
     pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.4.185/pdf.worker.min.mjs`;
 
     onProgress?.('อ่านไฟล์ PDF…');
@@ -93,8 +135,8 @@ export async function ocrAny(file: File, onProgress?: ProgressFn) {
           viewport 
       }).promise;
 
-      const blob: Blob = await new Promise(res => canvas.toBlob(b => res(b as Blob), 'image/png'));
-      const u8 = new Uint8Array(await blob.arrayBuffer());
+      onProgress?.(`ประมวลผลภาพหน้า ${i}…`);
+      const u8 = await preprocessImage(canvas); // <-- ใช้ Preprocessing ใหม่
 
       onProgress?.(`OCR หน้า ${i}…`);
       const { data } = await worker.recognize(u8);
@@ -111,36 +153,36 @@ export async function ocrAny(file: File, onProgress?: ProgressFn) {
   throw new Error('ชนิดไฟล์ยังไม่รองรับ (รองรับเฉพาะ PDF และรูปภาพ)');
 }
 
-// --- 6. ocrImage Function (เหมือนเดิม) ---
+// --- ocrImage Function (อัปเดต: ใช้ preprocessing) ---
 async function ocrImage(file: File, onProgress?: ProgressFn) {
-  onProgress?.('ย่อภาพ…');
+  onProgress?.('กำลังโหลดรูปภาพ…');
   const img = new Image();
   img.src = URL.createObjectURL(file);
   await img.decode();
 
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d')!;
-  const maxW = 1600;
-  const scale = Math.min(1, maxW / img.width);
-  canvas.width = img.width * scale;
-  canvas.height = img.height * scale;
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  // วาดรูปต้นฉบับลง Canvas
+  const srcCanvas = document.createElement('canvas');
+  const ctx = srcCanvas.getContext('2d')!;
+  srcCanvas.width = img.width;
+  srcCanvas.height = img.height;
+  ctx.drawImage(img, 0, 0);
+  URL.revokeObjectURL(img.src);
 
-  const blob: Blob = await new Promise(res => canvas.toBlob(b => res(b as Blob), 'image/png'));
-  const u8 = new Uint8Array(await blob.arrayBuffer());
+  onProgress?.('กำลังประมวลผลภาพ (Enhance)…');
+  const u8 = await preprocessImage(srcCanvas); // <-- ใช้ Preprocessing ใหม่
+
+  srcCanvas.width = 0;
+  srcCanvas.height = 0;
 
   onProgress?.('OCR รูปภาพ…');
   const worker = await makeWorker();
   const { data } = await worker.recognize(u8);
   await worker.terminate();
 
-  URL.revokeObjectURL(img.src);
-  canvas.width = 0; canvas.height = 0;
-
   return (data?.text || '').trim();
 }
 
-// --- 7. (Interfaces สำหรับ PDF.js ที่เราเคยแก้ไว้) ---
+// --- Interfaces สำหรับ PDF.js ---
 interface MinimalPdfViewport {
   width: number;
   height: number;
@@ -161,7 +203,7 @@ interface PdfjsLib {
   GlobalWorkerOptions: { workerSrc: string };
   getDocument: (params: { data: Uint8Array }) => { promise: Promise<MinimalPdfDocument> };
 }
-// --- 8. (ฟังก์ชัน loadPdfJs ที่เราเคยแก้ไว้) ---
+
 let pdfJsLoaded = false;
 const PDF_JS_VERSION = '4.4.185';
 
@@ -189,4 +231,3 @@ function loadPdfJs(): Promise<void> {
     document.head.appendChild(script);
   });
 }
-

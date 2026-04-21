@@ -145,3 +145,58 @@ export async function POST(request: Request) {
   }
 }
 
+// --- 3. ฟังก์ชัน DELETE (ลบไฟล์และข้อมูล) ---
+export async function DELETE(request: Request) {
+  try {
+    const cookieStore = await cookies();
+    const token = cookieStore.get(COOKIE_NAME)?.value;
+    if (!token) return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
+
+    let payload: JwtPayload;
+    try {
+      const secretKey = await getKey();
+      const verified = await jwtVerify<JwtPayload>(token, secretKey);
+      payload = verified.payload;
+      if (!payload.userId || !payload.role) throw new Error('Invalid token payload');
+    } catch {
+      return NextResponse.json({ message: 'Unauthorized - Invalid token' }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const docId = searchParams.get('docId');
+
+    if (!docId) {
+      return NextResponse.json({ message: 'Document ID is required' }, { status: 400 });
+    }
+
+    const document = await prisma.document.findUnique({
+      where: { id: docId }
+    });
+
+    if (!document) {
+      return NextResponse.json({ message: 'Document not found' }, { status: 404 });
+    }
+
+    // ลบไฟล์ออกจาก Supabase Storage (ถ้ามี)
+    if (document.filePath) {
+      const { error: removeError } = await supabaseAdmin.storage
+        .from('documents')
+        .remove([document.filePath]);
+        
+      if (removeError) {
+        console.error('Supabase Delete Error:', removeError);
+      }
+    }
+
+    // ลบข้อมูลจากฐานข้อมูล (Cascade จะลาก Report ที่เกี่ยวข้องไปด้วยถ้าเป็น Statement)
+    await prisma.document.delete({
+      where: { id: docId }
+    });
+
+    return NextResponse.json({ message: 'Document deleted successfully' }, { status: 200 });
+
+  } catch (error) {
+    console.error('Delete Document Error:', error);
+    return NextResponse.json({ message: 'Internal Server Error' }, { status: 500 });
+  }
+}

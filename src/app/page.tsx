@@ -7,7 +7,7 @@ export default function HomePage() {
   return (
     // เปลี่ยน layout หลักเป็น flex-col
     <div className="min-h-screen w-full flex flex-col bg-gradient-to-br from-[#E0F2F7] to-[#C8E6C9] font-sans">
-      
+
       {/* Header (Navbar) ที่ปรับปรุงใหม่ */}
       <header className="sticky top-0 z-50 w-full border-b border-gray-200 bg-white/80 backdrop-blur-sm">
         <div className="max-w-7xl mx-auto px-6 flex justify-between items-center h-16">
@@ -22,7 +22,7 @@ export default function HomePage() {
               priority
             />
           </Link>
-          
+
           {/* Navigation Links */}
           <nav className="flex items-center space-x-4">
             <Link href="/login" className="text-gray-600 hover:text-gray-900 transition-colors font-medium">
@@ -40,7 +40,7 @@ export default function HomePage() {
       {/* ใช้ flex-grow เพื่อให้ส่วนนี้ขยายเต็มพื้นที่ที่เหลือ */}
       <main className="flex-grow flex items-center justify-center">
         <div className="max-w-7xl mx-auto px-6 grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-          
+
           {/* Left Side: Text Content */}
           <div className="text-center md:text-left">
             <h1 className="text-4xl md:text-5xl font-bold text-gray-800 leading-tight mb-4">
@@ -59,7 +59,7 @@ export default function HomePage() {
 
           {/* Right Side: Illustration */}
           <div className="hidden md:block">
-            <Image 
+            <Image
               src="/homepage-illustration.png"
               alt="Bank Reconciliation Illustration"
               width={600}

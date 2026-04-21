@@ -62,6 +62,33 @@ model Business {
 
   // --- 2. เพิ่มบรรทัดนี้: ความสัมพันธ์กับตารางพนักงาน ---
   members   BusinessMember[]
+
+  // --- 3. เก็บประวัติรายงานกระทบยอด ---
+  reconciliationReports ReconciliationReport[]
+
+  // --- 4. บัญชีการเงิน ---
+  financialAccounts FinancialAccount[]
+
+  // --- 5. ใบแจ้งหนี้ ---
+  invoices       Invoice[]
+
+  // --- 6. ใบเสร็จรับเงิน ---
+  receipts       Receipt[]
+
+  // --- 9. เช็ครับ ---
+  cheques        Cheque[]
+
+  // --- 10. รายจ่าย ---
+  expenses       Expense[]
+
+  // --- 11. เช็คจ่าย ---
+  expenseCheques ExpenseCheque[]
+
+  // --- 13. ประวัติกระทบยอด ---
+  reconcileHistory ReconcileHistory[]
+
+  // --- 14. Audit Log ---
+  auditLogs    AuditLog[]
 }
 
 model Document {
@@ -85,6 +112,9 @@ model Document {
   
   business   Business @relation(fields: [businessId], references: [id])
   businessId String
+
+  // ความสัมพันธ์สำหรับ Reconciliation Report ที่เป็น Statement หลัก
+  reportsAsStatement ReconciliationReport[] @relation("ReportStatement")
 }
 
 // --- 3. เพิ่มตารางใหม่ด้านล่างสุด เพื่อจัดการพนักงานในแต่ละกิจการ ---
@@ -102,4 +132,217 @@ model BusinessMember {
 
   // ป้องกันไม่ให้ 1 คนถูกเชิญซ้ำในร้านเดียวกัน (1 คน มีได้แค่ 1 สิทธิ์ต่อ 1 ร้าน)
   @@unique([businessId, userId])
+}
+
+// --- 4. ตารางประวัติการกระทบยอด (Reconciliation Report) ---
+model ReconciliationReport {
+  id             String   @id @default(cuid())
+  businessId     String
+  statementDocId String
+  receiptDocIds  String[] // อาศัย Array ของ PostgreSQL เพื่อเก็บ ID ทุกไฟล์ของบิล 
+  resultsData    Json     // จัดเก็บตารางผลลัพธ์เป็นอ็อปเจ็กต์ JSON ทั้งก้อน เพื่อดึงง่าย
+  
+  // สรุปตัวเลขผลงาน
+  totalExact     Int
+  totalPartial   Int
+  totalUnmatched Int
+  
+  createdAt      DateTime @default(now())
+
+  // ความสัมพันธ์
+  business       Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  statementDoc   Document @relation(name: "ReportStatement", fields: [statementDocId], references: [id], onDelete: Cascade)
+}
+
+// --- 5. ตารางบัญชีการเงิน (Financial Account) ---
+model FinancialAccount {
+  id            String   @id @default(cuid())
+  businessId    String
+  type          String   // "cash" | "bank" | "ewallet" | "advance"
+  name          String   // ชื่อบัญชี เช่น "ธนาคารกสิกรไทย"
+  code          String   // รหัสบัญชี เช่น "CSH001"
+  initialBalance Float   @default(0) // ยอดเริ่มต้น (ยอดยกมา)
+  bankName      String?  // ชื่อธนาคาร เช่น "kbank"
+  accountNumber String?  // เลขบัญชี
+  provider      String?  // สำหรับ e-Wallet เช่น "truemoney"
+  icon          String   @default("💵")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // ความสัมพันธ์
+  business      Business             @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  transactions  FinancialTransaction[]
+}
+
+// --- 6. ตารางรายการโอนเงิน (Financial Transaction) ---
+model FinancialTransaction {
+  id          String   @id @default(cuid())
+  accountId   String
+  date        DateTime
+  description String
+  amount      Float    // บวก = รับเข้า, ลบ = จ่ายออก
+  type        String   @default("IN") // "IN" | "OUT"
+  status      String   @default("PENDING") // "PENDING" | "RECONCILED"
+  ref         String?  // เลขอ้างอิง
+  createdAt   DateTime @default(now())
+
+  // ความสัมพันธ์
+  account     FinancialAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+// --- 7. ตารางใบแจ้งหนี้ (Invoice) ---
+model Invoice {
+  id            String   @id @default(cuid())
+  invoiceNo     String   @unique // เช่น INV-2026-0001
+  businessId    String
+  customerName  String
+  description   String?
+  amount        Float
+  status        String   @default("unpaid") // "unpaid" | "paid"
+  issueDate     DateTime
+  dueDate       DateTime?
+  note          String?
+  paidDate      DateTime?
+  paymentMethod String?   // "cash" | "bank" | "ewallet"
+  reference     String?
+
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  receipts Receipt[]
+}
+
+// --- 8. ตารางใบเสร็จรับเงิน (Receipt) ---
+model Receipt {
+  id               String    @id @default(cuid())
+  code             String    @unique // เช่น REC-2026-0001
+  businessId       String
+  invoiceId        String?
+  customerName     String?
+  paymentAccountId String?   // FK ไป FinancialAccount.id
+  totalAmount      Float
+  status           String    @default("draft") // "draft" | "paid"
+  date             DateTime
+  paymentDate      DateTime?
+  rvNumber         String?
+  note             String?
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  business         Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoice          Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+}
+
+// --- 9. ตารางเช็ครับ (Cheque) ---
+model Cheque {
+  id               String    @id @default(cuid())
+  businessId       String
+  payDate          DateTime
+  payee            String
+  amount           Float
+  bankName         String
+  chequeNumber     String
+  branchNumber     String
+  accountNumber    String
+  status           String    @default("pending") // "pending" | "cleared"
+  receivedDate     DateTime?
+  receiveAccountId String?
+  receiptNumber    String?
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  business         Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+// --- 10. ตารางรายจ่าย (Expense) ---
+model Expense {
+  id               String    @id @default(cuid())
+  businessId       String
+  code             String    @unique // เช่น EXP-001
+  vendor           String    // ชื่อผู้ขาย/ผู้ให้บริการ
+  total            Float     // ราคาทั้งหมด
+  paid             Float     @default(0) // ชำระแล้ว
+  description      String?   // รายละเอียด
+  date             DateTime
+  status           String    @default("unpaid") // "unpaid" | "partial" | "paid"
+  note             String?
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  business         Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  payments         ExpensePayment[]
+}
+
+// --- 11. ตารางการชำระเงินรายจ่าย (Expense Payment) ---
+model ExpensePayment {
+  id               String    @id @default(cuid())
+  expenseId        String
+  amount           Float
+  date             DateTime
+  account          String    // บัญชีที่ชำระจาก
+  pvCode           String    // เลขหนังสือรับสำคัญ
+  note             String?
+
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  expense          Expense   @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+}
+
+// --- 12. ตารางเช็คจ่ายรายจ่าย (Expense Cheque) ---
+model ExpenseCheque {
+  id                   String    @id @default(cuid())
+  businessId           String
+  payDate              DateTime
+  payee                String
+  amount               Float
+  cutChannelId         String
+  chequeNumber         String
+  branchNumber         String
+  accountNumber        String
+  status               String    @default("pending") // "pending" | "paid"
+  paymentDate          DateTime?
+  paymentVoucherNumber String?
+
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  business             Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+// --- 13. ตารางประวัติการกระทบยอด (Reconcile History) ---
+model ReconcileHistory {
+  id            String   @id @default(cuid())
+  businessId    String
+  accountId     String
+  statementId   String   // FinancialTransaction.id
+  voucherId     String   // เช่น "receipt-xxx" หรือ "cheque-xxx"
+  type          String   @default("manual") // "auto" | "manual"
+  matchDate     DateTime @default(now())
+  statementDesc String
+  voucherNo     String
+  amount        Float
+
+  createdAt     DateTime @default(now())
+
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+}
+
+// --- 14. ตารางประวัติการใช้งาน (Audit Log) ---
+model AuditLog {
+  id         String   @id @default(cuid())
+  businessId String
+  userId     String?
+  userEmail  String?
+  action     String   // "CREATE" | "UPDATE" | "DELETE" | "RECONCILE"
+  entity     String   // "Receipt" | "Expense" | "Cheque" | "ExpenseCheque" | "Invoice" | "FinancialAccount"
+  entityId   String?
+  detail     String?
+  createdAt  DateTime @default(now())
+
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
 }

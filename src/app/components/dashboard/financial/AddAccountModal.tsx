@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { X, Wallet, Landmark, Smartphone, BriefcaseBusiness, Calculator } from "lucide-react";
 
 type Account = {
-  id: number;
+  id: string; // cuid จาก DB
   type: "cash" | "bank" | "ewallet" | "advance";
   name: string;
   code: string;
@@ -108,7 +108,7 @@ export default function AddAccountModal({
     if (type === "advance") { accountName = advanceName; icon = "📦"; }
 
     const newAccount: Account = {
-      id: editingAccount ? editingAccount.id : Date.now(),
+      id: editingAccount ? editingAccount.id : '', // DB จะเป็นคนสร้าง id ให้
       type,
       name: accountName,
       code: accountCode,

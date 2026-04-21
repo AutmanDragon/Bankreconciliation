@@ -2,11 +2,12 @@ import { Wallet, Package, MoreVertical, Edit2, Trash2, Landmark, Smartphone } fr
 import { useState, useRef, useEffect } from "react";
 
 type Account = {
-  id: number;
+  id: string; // cuid จาก DB
   type: "cash" | "bank" | "ewallet" | "advance";
   name: string;
   code: string;
-  amount: number;
+  amount: number;         // initialBalance
+  currentBalance?: number; // ยอดจริงรวม transactions
   icon: string;
   bankName?: string;
   accountNumber?: string;
@@ -33,9 +34,9 @@ export default function AccountCard({
   isAdmin = true, 
 }: {
   account: Account;
-  onDelete?: (id: number) => void;
+  onDelete?: (id: string) => void;
   onEdit?: (account: Account) => void;
-  onViewStatement?: (account: Account) => void; // 🌟 กำหนด Type
+  onViewStatement?: (account: Account) => void;
   isAdmin?: boolean;
 }) {
   const [openMenu, setOpenMenu] = useState(false);
@@ -142,7 +143,7 @@ export default function AccountCard({
         <div className="text-right">
             <p className="text-xl font-bold text-gray-900">
                 <span className="text-sm font-medium text-gray-500 mr-1">฿</span>
-                {account.amount.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {(account.currentBalance ?? account.amount).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
         </div>
       </div>
